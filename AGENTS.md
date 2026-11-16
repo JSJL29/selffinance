@@ -99,6 +99,13 @@ Légende : 🤖 l'assistant le fait · 🧑 l'utilisateur doit le faire (compte,
   Module natif ajouté → augmenter `version` dans `app.json` et refaire un build EAS.
 - **Données** : montants en EUR via `fx_rates` (1 EUR = `per_eur` devise) ; ne jamais replier un taux manquant sur 1.
 
+## 6 bis. Publier une mise à jour (pour les copies des autres)
+
+Les autres copies se mettent à jour avec [`docs/MISE-A-JOUR.md`](docs/MISE-A-JOUR.md) et `node scripts/maj.mjs`, qui déduit les étapes des fichiers changés. Pour que ça reste juste :
+- **module natif ajouté** → augmenter `version` dans `app/app.json` (le script en déduit « recompiler l'APK ») ;
+- **nouveau secret** → l'ajouter à `supabase/setup/secrets.example.sql` ;
+- à chaque version, une entrée dans [`CHANGELOG.md`](CHANGELOG.md) avec **À faire** et **Action manuelle** (ce que le script ne peut pas deviner : réglage du dashboard, champ IBKR…).
+
 ## 7. Quand t'arrêter pour demander
 
 Création de comptes, connexion à une banque, saisie de secrets, opérations irréversibles (suppression de données, `drop`), partage public du dépôt ou de l'APK, et toute action qui coûte de l'argent : **demande d'abord à l'utilisateur**.

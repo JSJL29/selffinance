@@ -283,7 +283,7 @@ Garde ces règles personnelles hors de git, par ex. dans `supabase/private/rules
 | Tous les 90 à 180 jours | Reconnecter chaque banque (bouton **Reconnecter**, l'app prévient 15 jours avant) |
 | Chaque année | Régénérer le jeton IBKR |
 | Nouvelle banque | La lier dans le Control Panel Enable Banking, puis **« + Ajouter une banque »** |
-| Mise à jour du code | `git pull`, puis `npx supabase db push`, `npx supabase functions deploy --use-api`, et pour l'app `npx eas-cli update` (ou un nouveau build) |
+| Mise à jour du code | Suivre **[MISE-A-JOUR.md](MISE-A-JOUR.md)** : `node scripts/maj.mjs` dit quoi faire (ou que rien n'est à faire) |
 
 > **Supabase gratuit** : un projet sans aucune activité pendant une longue période peut être mis en pause. Il se réactive en un clic (**Restore**) dans le dashboard.
 

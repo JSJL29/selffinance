@@ -13,7 +13,7 @@ Une app perso Android qui regroupe comptes bancaires, épargne et placements, av
 ![Open Banking](https://img.shields.io/badge/Open%20Banking-Enable%20Banking-1f6feb)
 ![Privé](https://img.shields.io/badge/usage-perso-lightgrey)
 
-**[📘 Installer ta propre copie → docs/SETUP.md](docs/SETUP.md)**
+**[📘 Installer ta propre copie → docs/SETUP.md](docs/SETUP.md)** · **[🔄 Récupérer les mises à jour → docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md)**
 
 </div>
 
@@ -110,10 +110,12 @@ selffinance/
 │   └── tests/                vérifications SQL
 ├── docs/
 │   ├── SETUP.md              guide d'installation complet
+│   ├── MISE-A-JOUR.md        récupérer les nouveautés dans sa copie
 │   ├── ARCHITECTURE.md       schémas : flux, modèle de données, sécurité, livraison
 │   ├── open-banking.md       recherche, couverture des banques, décisions
 │   └── superpowers/          conception et plans
 └── scripts/
+    ├── maj.mjs               dit quoi faire pour récupérer une mise à jour
     ├── make-icons.mjs        icône et écran de chargement (depuis le logo SF)
     └── eb.ps1                client Enable Banking en ligne de commande (tests, facultatif)
 ```

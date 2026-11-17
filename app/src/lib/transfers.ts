@@ -17,19 +17,25 @@ const day = (iso: string) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +i
 export function pairTransfers(txs: Tx[], manualNames: Set<string> = new Set()): ListItem[] {
   const pairable = (t: Tx) => t.is_internal && !(t.internal_label && manualNames.has(t.internal_label));
   const ins = txs.filter((t) => pairable(t) && t.amount > 0);
-  const used = new Set<Tx>();
-  const pairOf = new Map<Tx, Tx>();
+  // Toutes les paires possibles, les plus proches en date d'abord : un débit du 30 ne prend pas le crédit du 27
+  // qui revient au débit du 27 (sinon « IBKR » serait réuni avec un virement vers Revolut).
+  const candidates: { out: Tx; in: Tx; gap: number }[] = [];
   for (const out of txs) {
     if (!pairable(out) || out.amount >= 0) continue;
-    let best: Tx | null = null;
-    let bestGap = Infinity;
     for (const cand of ins) {
-      if (used.has(cand) || cand.account_uid === out.account_uid || cand.currency !== out.currency) continue;
+      if (cand.account_uid === out.account_uid || cand.currency !== out.currency) continue;
       if (Math.abs(cand.amount + out.amount) >= 0.005) continue;
       const gap = Math.abs(day(cand.booking_date) - day(out.booking_date));
-      if (gap <= MAX_DAYS && gap < bestGap) { best = cand; bestGap = gap; }
+      if (gap <= MAX_DAYS) candidates.push({ out, in: cand, gap });
     }
-    if (best) { used.add(best); pairOf.set(out, best); }
+  }
+  candidates.sort((a, b) => a.gap - b.gap); // tri stable : à écart égal, l'ordre de la liste
+  const used = new Set<Tx>();
+  const pairOf = new Map<Tx, Tx>();
+  for (const c of candidates) {
+    if (pairOf.has(c.out) || used.has(c.in)) continue;
+    used.add(c.in);
+    pairOf.set(c.out, c.in);
   }
   const items: ListItem[] = [];
   for (const t of txs) {

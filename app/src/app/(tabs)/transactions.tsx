@@ -7,6 +7,8 @@ import { type ListItem, groupByDay, pairTransfers, withoutInternal } from '@/lib
 import { fetchManualAccounts } from '@/lib/patrimoine';
 import { money, monthLabel } from '@/lib/format';
 import { bankShortName, useTheme } from '@/lib/theme';
+import { budgetFlow } from '@/lib/categories';
+import { SpendingFlow } from '@/components/SpendingFlow';
 import { Chip, DayHeader, Empty, ErrorBox, Loading, TransferRow, TxRow } from '@/components/ui';
 
 // Choix « masquer les virements internes », gardé sur l'appareil (stockage local, peut être indisponible).
@@ -28,21 +30,34 @@ export default function Transactions() {
   const { data, error, refreshing, refresh, reload } = useLoad(() => fetchMonthTx(month), [month.getTime()], `tx:${month.getFullYear()}-${month.getMonth() + 1}`);
 
   const banks = useMemo(() => [...new Set((data ?? []).map((x) => x.bank))].sort((a, b) => a.localeCompare(b, 'fr')), [data]);
-  const shown = useMemo(() => (data ?? []).filter((x) => bank === ALL || x.bank === bank), [data, bank]);
-  // Virement SG → BNP : les deux opérations réunies en une ligne (totaux inchangés, les internes en sont exclus).
-  // Les virements vers un compte manuel (Livret A, PEA…) n'ont pas de contrepartie bancaire : jamais appariés.
+  const byBank = useMemo(() => (data ?? []).filter((x) => bank === ALL || x.bank === bank), [data, bank]);
+  // Les virements vers un compte manuel (Livret A, PEA…) : épargne dans le diagramme ; sans contrepartie
+  // bancaire, ils ne sont jamais appariés dans la liste.
   const manual = useLoad(fetchManualAccounts, [], 'manualAccounts');
   const manualNames = useMemo(() => new Set((manual.data ?? []).map((m) => m.name)), [manual.data]);
   const [hideInternal, setHideInternal] = useState(readHide);
   const toggleHide = () => setHideInternal((v) => { writeHide(!v); return !v; });
+  // Où part l'argent : toucher un bloc ne garde que ses opérations (filtre oublié si le bloc disparaît du mois).
+  // Internes masqués : ni épargne ni « Repris », seulement rentrées → dépenses → disponible.
+  const budget = useMemo(() => {
+    const items = pairTransfers(byBank, manualNames);
+    return budgetFlow(hideInternal ? withoutInternal(items) : items);
+  }, [byBank, manualNames, hideInternal]);
+  const [sel, setSel] = useState<string | null>(null);
+  const node = budget.nodes.some((n) => n.id === sel) ? sel : null;
+  const shown = useMemo(() => {
+    const ids = node ? budget.members.get(node) : null;
+    return ids ? byBank.filter((x) => ids.has(x.id)) : byBank;
+  }, [byBank, node, budget]);
+  // Virement SG → BNP : les deux opérations réunies en une ligne (totaux inchangés, les internes en sont exclus).
   const sections = useMemo(() => {
     const items = pairTransfers(shown, manualNames);
     return groupByDay(hideInternal ? withoutInternal(items) : items);
   }, [shown, manualNames, hideInternal]);
 
   // Opération sans taux de change connu : exclue des totaux plutôt que comptée en euros.
-  const spent = shown.filter((x) => !x.is_internal && x.amount < 0).reduce((sum, x) => sum + (x.amount_eur ?? 0), 0);
-  const received = shown.filter((x) => !x.is_internal && x.amount > 0).reduce((sum, x) => sum + (x.amount_eur ?? 0), 0);
+  const spent = byBank.filter((x) => !x.is_internal && x.amount < 0).reduce((sum, x) => sum + (x.amount_eur ?? 0), 0);
+  const received = byBank.filter((x) => !x.is_internal && x.amount > 0).reduce((sum, x) => sum + (x.amount_eur ?? 0), 0);
 
   const now = new Date();
   const isCurrent = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth();
@@ -85,7 +100,9 @@ export default function Transactions() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
               {[ALL, ...banks].map((b) => (
                 <Chip key={b} label={b === ALL ? b : bankShortName(b)} on={bank === b} onPress={() => setBank(b)} />
-              ))}            </ScrollView>
+              ))}
+            </ScrollView>
+            <SpendingFlow budget={budget} selected={node} onSelect={setSel} />
             {error && <ErrorBox message={error} onRetry={reload} />}
           </View>
         }

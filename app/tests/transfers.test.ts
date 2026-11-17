@@ -82,3 +82,13 @@ test('withoutInternal : retire les virements internes et les paires, garde le re
   assert.equal(kept.length, 1);
   assert.ok(kept[0].kind === 'tx' && kept[0].tx === cb);
 });
+
+test('paires les plus proches d’abord, quel que soit l’ordre de la liste (cas IBKR / Revolut)', () => {
+  const ibkr = tx('2026-10-30', 'sg', 'SG', -500, { internal_label: 'IBKR' }); // vers un compte non suivi
+  const toRev = tx('2026-10-27', 'sg', 'SG', -500, { internal_label: 'Revolut' });
+  const fromSg = tx('2026-10-27', 'rev', 'Revolut', 500);
+  const items = pairTransfers([ibkr, toRev, fromSg]);
+  assert.deepEqual(kinds(items), ['tx', 'transfer']);
+  const t = items[1];
+  assert.ok(t.kind === 'transfer' && t.out === toRev && t.in === fromSg);
+});

@@ -3,6 +3,13 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.3.0 (mise à jour du 17/11/2026)
+
+- **Où part l'argent** : dans Transactions, diagramme de flux façon Finary : rentrées → budget → postes (épargne, logement, vie quotidienne…, disponible) → détail. Catégories devinées sur le libellé ; toucher un bloc filtre la liste ; « Internes masqués » retire l'épargne du diagramme.
+- **Virements internes** : un virement est réuni avec le crédit le plus proche en date dans toute la liste (corrige un virement IBKR affiché comme « SG → Revolut »).
+- **À faire** : rien côté serveur. APK : arrive par mise à jour automatique (même version 1.3.0, pas de réinstallation).
+- Action manuelle : aucune.
+
 ## 1.3.0 — 16/11/2026
 
 - **Verrou par empreinte** : au lancement de l'app, l'empreinte (ou le code du téléphone) est demandée. Pas au retour d'arrière-plan.

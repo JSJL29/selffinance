@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetFlow as flow, categorize, incomeLabel } from '../src/lib/categories.ts';
+import { budgetFlow as flow, categorize, incomeLabel, txKey } from '../src/lib/categories.ts';
 import { pairTransfers } from '../src/lib/transfers.ts';
 import type { Tx } from '../src/lib/data.ts';
 
@@ -72,6 +72,17 @@ test('dépenses supérieures aux rentrées : « Pris sur les comptes » comble �
   const b = flow(pairTransfers([tx(100, 'SALAIRE'), tx(-300, 'LOYER')]));
   assert.deepEqual(b.nodes.filter((x) => x.col <= 1).map((x) => [x.id, x.value]), [['in:Salaire', 100], ['manque', 200], ['budget', 300]]);
   assert.ok(!b.nodes.some((x) => x.id === 'reste'));
+});
+
+test('catégorie choisie à la main : prioritaire, gardée si la synchro change l’id, ignorée si inconnue', () => {
+  const t = tx(-80, 'Inconnu SARL');
+  const manual = new Map([[txKey(t), 'courses']]);
+  assert.equal(categorize(t, manual).key, 'courses');
+  assert.equal(categorize({ ...t, id: 999 }, manual).key, 'courses', 'réinsérée par la synchro');
+  assert.equal(categorize(t, new Map([[txKey(t), 'disparue']])).key, 'autres');
+  const b = flow(pairTransfers([tx(100, 'SALAIRE'), t]), manual);
+  assert.deepEqual(b.nodes.filter((x) => x.col >= 2).map((x) => [x.id, x.value]), [['g:quotidien', 80], ['c:courses', 80], ['reste', 20]]);
+  assert.deepEqual([...(b.members.get('c:courses') ?? [])], [t.id]);
 });
 
 test('opérations de chaque bloc, pour filtrer la liste', () => {

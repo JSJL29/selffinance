@@ -134,6 +134,21 @@ export async function fetchMonthTx(month: Date): Promise<Tx[]> {
   return (data ?? []).map(normTx);
 }
 
+/** Catégories choisies à la main : empreinte de l'opération (txKey) → clé de catégorie. */
+export async function fetchTxCategories(): Promise<[string, string][]> {
+  const { data, error } = await supabase.from('tx_categories').select('tx_key, category');
+  if (error) throw error;
+  return (data ?? []).map((r) => [r.tx_key, r.category]);
+}
+
+/** category null : revenir à la catégorie devinée. */
+export async function setTxCategory(key: string, category: string | null) {
+  const { error } = category
+    ? await supabase.from('tx_categories').upsert({ tx_key: key, category, updated_at: new Date().toISOString() })
+    : await supabase.from('tx_categories').delete().eq('tx_key', key);
+  if (error) throw error;
+}
+
 export async function setManualBalance(uid: string, amount: number | null) {
   const { error } = await supabase
     .from('accounts')

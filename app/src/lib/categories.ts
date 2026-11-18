@@ -44,7 +44,18 @@ export const OTHER: Category = { key: 'autres', label: 'Autres', color: '#9CA3AF
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const text = (t: Tx) => norm(`${t.counterparty ?? ''} ${t.description ?? ''}`);
 
-export function categorize(t: Tx): Category {
+/** Catégories proposées quand on corrige une dépense à la main. */
+export const CATEGORIES: Category[] = [...RULES.map(({ key, label, color, group }) => ({ key, label, color, group })), OTHER];
+export const groupLabel = (key: string) => groupOf(key).label;
+
+/** Empreinte stable d'une opération : la synchro la réinsère avec un nouvel id. */
+export const txKey = (t: Tx) => [t.account_uid, t.booking_date, t.amount, t.counterparty ?? '', t.description ?? ''].join('|');
+
+/** Catégorie choisie à la main (empreinte → clé de catégorie), sinon devinée sur le libellé. */
+export function categorize(t: Tx, manual?: Map<string, string>): Category {
+  const forced = manual?.get(txKey(t));
+  const c = forced && CATEGORIES.find((x) => x.key === forced);
+  if (c) return c;
   const s = text(t);
   return RULES.find((r) => r.words.test(s)) ?? OTHER;
 }
@@ -73,7 +84,7 @@ export type Budget = {
  * en net par destination. Plus envoyé que repris → « Épargne et placements » ; plus repris qu'envoyé → « Repris » à gauche.
  * Un virement SG → BNP (apparié) n'est ni dépense ni épargne. `items` : sortie de pairTransfers.
  */
-export function budgetFlow(items: ListItem[]): Budget {
+export function budgetFlow(items: ListItem[], manual?: Map<string, string>): Budget {
   const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
   const members = new Map<string, Set<number>>();
   const tag = (id: string, t: Tx) => members.set(id, (members.get(id) ?? new Set()).add(t.id));
@@ -87,7 +98,7 @@ export function budgetFlow(items: ListItem[]): Budget {
     if (t.amount_eur == null) continue;
     if (isIncome(t)) { const l = incomeLabel(t); add(incomes, l, t.amount_eur); tag(`in:${l}`, t); }
     else if (isSpending(t)) {
-      const c = categorize(t);
+      const c = categorize(t, manual);
       add(groups, c.group, -t.amount_eur); add(cats, c.key, -t.amount_eur);
       tag(`g:${c.group}`, t); tag(`c:${c.key}`, t);
     } else if (t.is_internal) {
@@ -127,7 +138,7 @@ export function budgetFlow(items: ListItem[]): Budget {
     links.push({ from: 'budget', to: `g:${key}`, value: v });
     const children = key === EPARGNE.key
       ? [...savings].map(([name, cv]) => ({ id: `s:${name}`, label: name, color: '#FBBF24', value: cv }))
-      : desc(cats).map(([k, cv]) => ({ c: RULES.find((r) => r.key === k) ?? OTHER, cv }))
+      : desc(cats).map(([k, cv]) => ({ c: CATEGORIES.find((r) => r.key === k) ?? OTHER, cv }))
         .filter(({ c }) => c.group === key && c.label !== g.label)
         .map(({ c, cv }) => ({ id: `c:${c.key}`, label: c.label, color: c.color, value: cv }));
     for (const ch of children) {

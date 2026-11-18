@@ -2,13 +2,15 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { fetchMonthTx, useLoad } from '@/lib/data';
+import { type Tx, fetchMonthTx, fetchTxCategories, setTxCategory, useLoad } from '@/lib/data';
+import { showAlert } from '@/lib/dialog';
 import { type ListItem, groupByDay, pairTransfers, withoutInternal } from '@/lib/transfers';
 import { fetchManualAccounts } from '@/lib/patrimoine';
 import { money, monthLabel } from '@/lib/format';
 import { bankShortName, useTheme } from '@/lib/theme';
-import { budgetFlow } from '@/lib/categories';
+import { budgetFlow, categorize, isSpending, txKey } from '@/lib/categories';
 import { SpendingFlow } from '@/components/SpendingFlow';
+import { CategoryPicker } from '@/components/CategoryPicker';
 import { Chip, DayHeader, Empty, ErrorBox, Loading, TransferRow, TxRow } from '@/components/ui';
 
 // Choix « masquer les virements internes », gardé sur l'appareil (stockage local, peut être indisponible).
@@ -39,10 +41,21 @@ export default function Transactions() {
   const toggleHide = () => setHideInternal((v) => { writeHide(!v); return !v; });
   // Où part l'argent : toucher un bloc ne garde que ses opérations (filtre oublié si le bloc disparaît du mois).
   // Internes masqués : ni épargne ni « Repris », seulement rentrées → dépenses → disponible.
+  // Catégories corrigées à la main : toucher une dépense de la liste ouvre le choix.
+  const txCats = useLoad(fetchTxCategories, [], 'txCategories');
+  const manualCats = useMemo(() => new Map(txCats.data ?? []), [txCats.data]);
+  const [editing, setEditing] = useState<Tx | null>(null);
+  const pick = async (category: string | null) => {
+    const tx = editing;
+    setEditing(null);
+    if (!tx) return;
+    try { await setTxCategory(txKey(tx), category); txCats.reload(); }
+    catch (e) { showAlert('Catégorie non enregistrée', e instanceof Error ? e.message : String(e)); }
+  };
   const budget = useMemo(() => {
     const items = pairTransfers(byBank, manualNames);
-    return budgetFlow(hideInternal ? withoutInternal(items) : items);
-  }, [byBank, manualNames, hideInternal]);
+    return budgetFlow(hideInternal ? withoutInternal(items) : items, manualCats);
+  }, [byBank, manualNames, hideInternal, manualCats]);
   const [sel, setSel] = useState<string | null>(null);
   const node = budget.nodes.some((n) => n.id === sel) ? sel : null;
   const shown = useMemo(() => {
@@ -108,10 +121,20 @@ export default function Transactions() {
         }
         renderSectionHeader={({ section }) => <DayHeader iso={section.title} />}
         renderItem={({ item }) => (item.kind === 'tx'
-          ? <TxRow tx={item.tx} showBank />
+          ? isSpending(item.tx)
+            ? (
+              <Pressable onPress={() => setEditing(item.tx)} accessibilityHint="Changer la catégorie">
+                <TxRow tx={item.tx} showBank />
+              </Pressable>
+            )
+            : <TxRow tx={item.tx} showBank />
           : <TransferRow out={item.out} in={item.in} />)}
         ListEmptyComponent={data ? <Empty text="Aucune opération ce mois-ci." /> : error ? undefined : <Loading compact />}
         contentContainerStyle={{ paddingBottom: 32 }}
+      />
+      <CategoryPicker
+        tx={editing} current={editing && categorize(editing, manualCats).key}
+        manual={!!editing && manualCats.has(txKey(editing))} onPick={pick} onClose={() => setEditing(null)}
       />
     </SafeAreaView>
   );

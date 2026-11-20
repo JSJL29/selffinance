@@ -3,6 +3,14 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.3.0 (mise à jour du 19/11/2026)
+
+- **Analyse d'un titre** : toucher une action ou un ETF (IBKR), ou « Analyser » sur une position, donne Acheter / Renforcer / Garder / Alléger / Vendre avec le détail des règles : valorisation face au secteur (Damodaran janv. 2026), qualité (F-score, rentabilité, rachats), momentum, révisions d'analystes, risque, drapeaux rouges. ETF notés sur la tendance ; ETF à levier sur leur indice. Barème et sources : `reports/Règles de notation des actions.md`.
+- **Analyse des titres** (Patrimoine) : tous les titres, tous comptes confondus, avec leur note et leur performance sur 1 an face au S&P 500. Sur chaque titre, « Et si c'était le S&P 500 ? » de 1 mois à 5 ans.
+- **Placements face au S&P 500** (Patrimoine) : courbe des placements et, en pointillés, les mêmes apports placés dans le S&P 500 (dividendes réinvestis, en euros).
+- **À faire** : `npx supabase functions deploy quotes --use-api` (route `quotes/analysis`). APK : mise à jour automatique (même version 1.3.0).
+- Action manuelle : aucune. Tables sectorielles à rafraîchir chaque fin janvier (`app/src/lib/analysis.ts`, `SECTORS`).
+
 ## 1.3.0 (mise à jour du 17/11/2026)
 
 - **Où part l'argent** : dans Transactions, diagramme de flux façon Finary : rentrées → budget → postes (épargne, logement, vie quotidienne…, disponible) → détail. Catégories devinées sur le libellé ; toucher un bloc filtre la liste ; « Internes masqués » retire l'épargne du diagramme.

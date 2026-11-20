@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 import { functionError } from './data';
 import { isoDay } from './format';
 import { fetchAllPages, type SnapshotRow } from './history';
+import { type AnalysisData, type Holding, leveragedUnderlying } from './analysis';
 
 /**
  * Photos quotidiennes du patrimoine depuis `from` (« AAAA-MM-JJ »), ou tout l'historique si null.
@@ -234,6 +235,58 @@ export async function refreshQuotes(ids: string[]) {
   if (!ids.length) return;
   const { error } = await supabase.functions.invoke('quotes/refresh', { body: { ids } });
   if (error) throw new Error(await functionError(error));
+}
+
+/** Titres que l'écran d'analyse sait noter. */
+export const canAnalyse = (p: Pick<PositionRow, 'type'>) => p.type === 'stock' || p.type === 'etf' || p.type === 'fund';
+
+/**
+ * Données de l'analyse d'une position : cotation Yahoo, poids dans la poche actions (titres, ETF, fonds)
+ * et données brutes (`quotes/analysis`) ; la note est calculée dans l'app (src/lib/analysis.ts).
+ */
+export async function fetchAnalysisInputs(positionId: string) {
+  const p = await fetchPosition(positionId);
+  const { data: inst, error } = await supabase.from('instruments')
+    .select('price_source, source_symbol, quote_symbol').eq('id', p.instrument_id).single();
+  if (error) throw error;
+  const symbol = inst.price_source === 'yahoo' ? inst.source_symbol : inst.quote_symbol;
+  if (!symbol) throw new Error('Pas de cotation Yahoo pour ce titre : analyse impossible.');
+  const { data: all, error: e2 } = await supabase.from('position_view').select('instrument_id, type, value_eur').neq('quantity', 0);
+  if (e2) throw e2;
+  const pocket = (all ?? []).filter((r) => canAnalyse(r as PositionRow));
+  const total = pocket.reduce((s, r) => s + Number(r.value_eur ?? 0), 0);
+  const mine = pocket.filter((r) => r.instrument_id === p.instrument_id).reduce((s, r) => s + Number(r.value_eur ?? 0), 0);
+  const lev = leveragedUnderlying(p.instrument_name);
+  const q = `quotes/analysis?symbol=${encodeURIComponent(symbol)}${lev.underlying ? `&underlying=${encodeURIComponent(lev.underlying)}` : ''}`;
+  const { data, error: e3 } = await supabase.functions.invoke(q, { method: 'GET' });
+  if (e3) throw new Error(await functionError(e3));
+  const holding: Holding = { held: p.quantity !== 0, weight: total > 0 ? mine / total : null, leveraged: lev.leveraged };
+  return { position: p, data: data as AnalysisData, holding };
+}
+
+/** Clôtures du S&P 500 en euros, dividendes réinvestis (SXR8.DE), sur 5 ans : [date, valeur]. */
+export async function fetchSp500Eur(): Promise<[string, number][]> {
+  // shortcut: réutilise la route d'analyse (renvoie aussi l'indice MSCI World, ~60 Ko de trop)
+  const { data, error } = await supabase.functions.invoke('quotes/analysis?symbol=SXR8.DE', { method: 'GET' });
+  if (error) throw new Error(await functionError(error));
+  const p = (data as AnalysisData).prices;
+  return p.t.map((t, i) => [new Date(t * 1000).toISOString().slice(0, 10), p.c[i]]);
+}
+
+/** Titres analysables détenus, tous comptes confondus : une ligne par titre, valeur cumulée, la plus grosse en tête. */
+export async function fetchAnalysableHoldings() {
+  const { data, error } = await supabase.from('position_view')
+    .select('id, instrument_id, instrument_name, type, value_eur').neq('quantity', 0);
+  if (error) throw error;
+  const byInstrument = new Map<string, { positionId: string; name: string; value: number }>();
+  for (const r of data ?? []) {
+    if (!canAnalyse(r as PositionRow)) continue;
+    const cur = byInstrument.get(r.instrument_id);
+    const v = Number(r.value_eur ?? 0);
+    if (cur) cur.value += v;
+    else byInstrument.set(r.instrument_id, { positionId: r.id, name: r.instrument_name, value: v });
+  }
+  return [...byInstrument.values()].sort((a, b) => b.value - a.value);
 }
 
 /** Cours en direct de tous les titres détenus (Yahoo ; le serveur saute ceux de moins d'une minute). */

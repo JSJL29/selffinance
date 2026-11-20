@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useLoad } from '@/lib/data';
 import {
-  ManualAccount, Operation, PositionRow, currentCash, deleteOperation, envelopeLabel, fetchManualAccount, fetchOperations,
+  ManualAccount, Operation, PositionRow, canAnalyse, currentCash, deleteOperation, envelopeLabel, fetchManualAccount, fetchOperations,
   fetchPositions, fetchQuotesUpdatedAt, fetchWealthHistory, refreshHeldQuotes, syncIbkr,
 } from '@/lib/patrimoine';
 import { ago, frDate, isoDay, money, pct, shortDate } from '@/lib/format';
@@ -267,8 +267,11 @@ function PositionLine({ p, readOnly }: { p: PositionRow; readOnly?: boolean }) {
   const missing = p.value_eur == null;
   return (
     <Pressable
-      disabled={readOnly}
-      onPress={() => router.push({ pathname: '/patrimoine/position-edit', params: { accountId: p.account_id, id: p.id } })}
+      // Compte synchronisé (IBKR) : pas de modification, mais l'analyse reste accessible.
+      disabled={readOnly && !canAnalyse(p)}
+      onPress={() => router.push(readOnly
+        ? { pathname: '/patrimoine/analysis', params: { positionId: p.id } }
+        : { pathname: '/patrimoine/position-edit', params: { accountId: p.account_id, id: p.id } })}
       style={({ pressed }) => [s.position, { backgroundColor: pressed ? t.border : t.card, borderColor: t.border }]}>
       <View style={s.grow}>
         <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{p.instrument_name}</Text>

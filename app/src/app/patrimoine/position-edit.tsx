@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useLoad } from '@/lib/data';
 import {
-  PositionRow, SearchResult, deletePosition, fetchPosition, findPosition, savePosition, searchInstruments, setManualPrice,
+  PositionRow, SearchResult, canAnalyse, deletePosition, fetchPosition, findPosition, savePosition, searchInstruments, setManualPrice,
   upsertInstrument,
 } from '@/lib/patrimoine';
 import { canEditPrice, mergePosition } from '@/lib/positions';
@@ -270,6 +270,13 @@ function EditForm({ p }: { p: PositionRow }) {
         </>
       )}
       <PrimaryButton label="Enregistrer" onPress={save} disabled={!valid} busy={busy} />
+      {canAnalyse(p) && p.price_source === 'yahoo' && (
+        <Pressable
+          onPress={() => router.push({ pathname: '/patrimoine/analysis', params: { positionId: p.id } })}
+          style={({ pressed }) => [s.sell, { borderColor: t.primary, backgroundColor: pressed ? t.border : 'transparent' }]}>
+          <Text style={{ color: t.primary, fontSize: 16, fontWeight: '600' }}>Analyser</Text>
+        </Pressable>
+      )}
       {!valueLine && (
         <Pressable
           onPress={() => router.push({ pathname: '/patrimoine/sell', params: { positionId: p.id } })}

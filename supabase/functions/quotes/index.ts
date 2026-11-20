@@ -3,6 +3,8 @@
 //   POST /quotes/refresh { ids?: string[] } | { held: true }
 //        JWT app_user : met à jour les titres `ids`, ou tous les titres détenus (`held`, « tirer pour
 //        rafraîchir » de l'app : cours sautés s'ils ont moins d'une minute) ; secret Vault (cron) : tous.
+//   GET  /quotes/analysis?symbol=<Yahoo>[&underlying=<Yahoo>]  (JWT app_user) → cours 5 ans, indice,
+//        comptes annuels, données analystes ; la note est calculée dans l'app (src/lib/analysis.ts).
 // Les sources de cours sont derrière l'interface PriceProvider : on peut remplacer Yahoo
 // (API non officielle) par un fournisseur payant sans toucher au reste.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -161,6 +163,107 @@ async function refreshIbkr(i: Json): Promise<boolean> {
   return true;
 }
 
+// ---------- Analyse d'un titre (calculs faits dans l'app : src/lib/analysis.ts) ----------
+// Les modules « analystes » exigent cookie + crumb ; cours et comptes annuels, non.
+// Yahoo renvoie 429 à getcrumb sans User-Agent « Mozilla/5.0 … » (vérifié le 19/11/2026).
+let yahooAuth: { cookie: string; crumb: string } | null = null;
+async function crumb(force: boolean) {
+  if (yahooAuth && !force) return yahooAuth;
+  const r = await fetch("https://fc.yahoo.com", { headers: UA, redirect: "manual" });
+  await r.body?.cancel();
+  const cookie = (r.headers.get("set-cookie") ?? "").split(";")[0];
+  const c = await fetch(`${YAHOO}/v1/test/getcrumb`, { headers: { ...UA, cookie } });
+  if (!c.ok) throw new Error(`Yahoo crumb -> ${c.status}`);
+  return (yahooAuth = { cookie, crumb: await c.text() });
+}
+
+const SUMMARY_MODULES = "earningsTrend,recommendationTrend,upgradeDowngradeHistory,defaultKeyStatistics,assetProfile,calendarEvents,insiderTransactions";
+async function quoteSummary(symbol: string): Promise<Json> {
+  for (const force of [false, true]) {
+    const a = await crumb(force);
+    const r = await fetch(`${YAHOO}/v10/finance/quoteSummary/${encodeURIComponent(symbol)}?modules=${SUMMARY_MODULES}&crumb=${encodeURIComponent(a.crumb)}`,
+      { headers: { ...UA, cookie: a.cookie } });
+    if (r.status === 401 && !force) { await r.body?.cancel(); continue; } // crumb expiré : on le renouvelle une fois
+    if (!r.ok) throw new Error(`Yahoo quoteSummary -> ${r.status}`);
+    const res = (await r.json()).quoteSummary?.result?.[0] ?? null;
+    // seuls les 120 derniers jours de changements de recommandation servent
+    const since = Date.now() / 1000 - 120 * 86400;
+    if (res?.upgradeDowngradeHistory?.history) {
+      res.upgradeDowngradeHistory.history = res.upgradeDowngradeHistory.history.filter((h: Json) => h.epochGradeDate >= since);
+    }
+    return res;
+  }
+}
+
+/** Clôtures ajustées quotidiennes sur 5 ans (period1/period2 : `range=max` dégraderait l'intervalle). */
+async function history(symbol: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const r = await yahooJson(`/v8/finance/chart/${encodeURIComponent(symbol)}?period1=${now - 5 * 366 * 86400}&period2=${now}&interval=1d`);
+  const res = r.chart?.result?.[0];
+  if (!res?.timestamp) throw new Error(`Yahoo : pas d'historique pour ${symbol}`);
+  const adj: (number | null)[] = res.indicators?.adjclose?.[0]?.adjclose ?? res.indicators?.quote?.[0]?.close ?? [];
+  const t: number[] = [], c: number[] = [];
+  res.timestamp.forEach((ts: number, i: number) => { if (adj[i] != null) { t.push(ts); c.push(adj[i] as number); } });
+  return { meta: res.meta as Json, prices: { t, c } };
+}
+
+const FLOW_KEYS = ["TotalRevenue", "GrossProfit", "EBIT", "EBITDA", "NetIncome", "InterestExpense", "DilutedAverageShares",
+  "DilutedEPS", "OperatingCashFlow", "CapitalExpenditure", "StockBasedCompensation", "SellingGeneralAndAdministration",
+  "ChangeInWorkingCapital"];
+const BALANCE_KEYS = ["TotalAssets", "CurrentAssets", "CurrentLiabilities", "LongTermDebt", "TotalDebt",
+  "CashCashEquivalentsAndShortTermInvestments", "StockholdersEquity", "RetainedEarnings", "WorkingCapital",
+  "TotalLiabilitiesNetMinorityInterest"];
+
+/** Comptes annuels (4 exercices au plus) et 12 mois glissants : { annualEBIT: [{ d, v, cur }], … }. */
+async function fundamentals(symbol: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const types = [...FLOW_KEYS.flatMap((k) => [`annual${k}`, `trailing${k}`]), ...BALANCE_KEYS.map((k) => `annual${k}`)];
+  const s = encodeURIComponent(symbol);
+  const r = await yahooJson(`/ws/fundamentals-timeseries/v1/finance/timeseries/${s}?symbol=${s}&type=${types.join(",")}&period1=${now - 6 * 366 * 86400}&period2=${now}`);
+  const out: Record<string, { d: string; v: number; cur: string | null }[]> = {};
+  for (const item of r.timeseries?.result ?? []) {
+    const key = item.meta?.type?.[0];
+    const pts = (item[key] ?? []).filter((p: Json) => p?.reportedValue?.raw != null)
+      .map((p: Json) => ({ d: p.asOfDate, v: p.reportedValue.raw, cur: p.currencyCode ?? null }));
+    if (key && pts.length) out[key] = pts.sort((a: Json, b: Json) => a.d.localeCompare(b.d));
+  }
+  return out;
+}
+
+// Indice de comparaison coté dans la devise du titre : pas de conversion de change à faire.
+// shortcut: MSCI World en USD ou EUR seulement ; ajouter d'autres devises si l'on détient du GBP/CHF.
+const BENCH: Record<string, string> = { USD: "URTH", EUR: "IWDA.AS" };
+// S&P 500 dividendes réinvestis, pour la comparaison affichée (pas pour la note).
+const SP500: Record<string, string> = { USD: "^SP500TR", EUR: "SXR8.DE" };
+const SYMBOL_RE = /^[A-Za-z0-9.^=-]{1,24}$/;
+
+async function analysis(symbol: string, underlying: string | null) {
+  const main = await history(symbol);
+  const currency = String(main.meta.currency ?? "USD");
+  const benchSymbol = BENCH[currency] ?? "URTH";
+  const equity = main.meta.instrumentType === "EQUITY";
+  const spSymbol = SP500[currency] ?? "^SP500TR";
+  const [bench, sp, under, ts, summary] = await Promise.all([
+    history(benchSymbol),
+    history(spSymbol).catch(() => null),
+    underlying ? history(underlying) : Promise.resolve(null),
+    equity ? fundamentals(symbol).catch(() => ({})) : Promise.resolve({}),
+    equity
+      ? quoteSummary(symbol).then((s) => ({ s, e: null }), (e) => ({ s: null, e: String(e instanceof Error ? e.message : e) }))
+      : Promise.resolve({ s: null, e: null }),
+  ]);
+  return {
+    ok: true, symbol, currency,
+    name: main.meta.longName ?? main.meta.shortName ?? symbol,
+    type: main.meta.instrumentType ?? "EQUITY",
+    prices: main.prices,
+    bench: { symbol: benchSymbol, prices: bench.prices },
+    sp500: sp ? { symbol: spSymbol, prices: sp.prices } : null,
+    underlying: under ? { symbol: underlying, prices: under.prices } : null,
+    ts, summary: summary.s, summaryError: summary.e,
+  };
+}
+
 const FRESH_MS = 60_000;
 
 /** Titres détenus (positions non nulles) dont le cours a plus d'une minute. */
@@ -220,6 +323,12 @@ Deno.serve(async (req) => {
       if (q.length < 2) return json({ ok: true, results: [] });
       const lists = await Promise.all(Object.values(providers).map((p) => p.search(q).catch(() => [])));
       return json({ ok: true, results: lists.flat() });
+    }
+    if (route === "analysis") {
+      const symbol = url.searchParams.get("symbol") ?? "";
+      const underlying = url.searchParams.get("underlying") || null;
+      if (!SYMBOL_RE.test(symbol) || (underlying && !SYMBOL_RE.test(underlying))) return fail(400, "Symbole invalide.");
+      return json(await analysis(symbol, underlying));
     }
     if (route === "refresh" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));

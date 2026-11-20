@@ -5,10 +5,10 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { fetchAccounts, useLoad } from '@/lib/data';
 import {
-  ManualAccount, envelopeLabel, fetchManualAccounts, fetchQuotesUpdatedAt, fetchWealthHistory, refreshHeldQuotes, syncIbkr,
+  ManualAccount, envelopeLabel, fetchManualAccounts, fetchQuotesUpdatedAt, fetchSp500Eur, fetchWealthHistory, refreshHeldQuotes, syncIbkr,
 } from '@/lib/patrimoine';
 import { netWorth } from '@/lib/networth';
-import { type Period, periodStart, totalSeries } from '@/lib/history';
+import { type Period, indexSeries, periodStart, totalSeries } from '@/lib/history';
 import { ago, isoDay, money, pct } from '@/lib/format';
 import { LineChart, PeriodPicker } from '@/components/LineChart';
 import { useTheme } from '@/lib/theme';
@@ -38,10 +38,17 @@ export default function Patrimoine() {
   // Historique (photo de 22 h) : comptes non masqués aujourd'hui, comme le total affiché.
   const [period, setPeriod] = useState<Period>('3M');
   const history = useLoad(() => fetchWealthHistory(periodStart(period, isoDay(new Date()))), [period], `wealth:${period}`);
+  const sp500 = useLoad(fetchSp500Eur, [], 'sp500eur');
   const totalCurve = useMemo(() => totalSeries(history.data ?? [], {
     bank: new Set((bank.data ?? []).filter((a) => !a.hidden).map((a) => a.uid)),
     manual: new Set((manual.data ?? []).filter((m) => !m.hidden).map((m) => m.id)),
   }), [history.data, bank.data, manual.data]);
+  // Placements (comptes de placement visibles) face au S&P 500, mêmes apports.
+  const vsSp = useMemo(() => {
+    const ids = new Set((manual.data ?? []).filter((m) => !m.hidden && m.kind === 'investment').map((m) => m.id));
+    return sp500.data && ids.size ? indexSeries(history.data ?? [], (r) => ids.has(r.manual_id ?? ''), sp500.data) : null;
+  }, [history.data, manual.data, sp500.data]);
+  const lastMine = vsSp?.actual.at(-1)?.value, lastSp = vsSp?.index.at(-1)?.value;
 
   if ((!bank.data && !bank.error) || (!manual.data && !manual.error)) return <Loading />;
 
@@ -74,9 +81,29 @@ export default function Patrimoine() {
               loading={!history.data} error={history.error} onRetry={history.reload} />
             <PeriodPicker value={period} onChange={setPeriod} />
           </View>
+          {vsSp && (
+            <View style={s.chart}>
+              <Text style={[s.small, { color: t.text, fontWeight: '600' }]}>Placements face au S&P 500</Text>
+              <LineChart series={[{ points: vsSp.actual, label: 'Placements' }, { points: vsSp.index, label: 'S&P 500', dashed: true }]}
+                loading={!history.data} error={history.error} onRetry={history.reload} />
+              {lastMine != null && lastSp != null && (
+                <Text style={[s.small, { color: t.muted, marginTop: 6 }]}>
+                  Pointillés : mêmes apports placés dans le S&P 500 (dividendes réinvestis, en euros) depuis le début de la
+                  période : {money(lastSp)}, soit{' '}
+                  <Text style={{ color: lastMine >= lastSp ? t.success : t.danger, fontWeight: '600' }}>
+                    {money(lastMine - lastSp, 'EUR', { sign: true })}
+                  </Text>{' '}pour tes placements.
+                </Text>
+              )}
+            </View>
+          )}
           <Pressable onPress={() => router.push('/patrimoine/tax')} hitSlop={8} style={s.taxLink}>
             <Ionicons name="receipt-outline" size={15} color={t.primary} />
             <Text style={{ color: t.primary, fontSize: 14, fontWeight: '600' }}>Bilan fiscal {new Date().getFullYear()}</Text>
+          </Pressable>
+          <Pressable onPress={() => router.push('/patrimoine/analyses')} hitSlop={8} style={s.taxLink}>
+            <Ionicons name="analytics-outline" size={15} color={t.primary} />
+            <Text style={{ color: t.primary, fontSize: 14, fontWeight: '600' }}>Analyse des titres</Text>
           </Pressable>
           {bank.error && <ErrorBox message={bank.error} onRetry={bank.reload} />}
           {manual.error && <ErrorBox message={manual.error} onRetry={manual.reload} />}

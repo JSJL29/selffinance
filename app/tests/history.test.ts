@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountSeries, fetchAllPages, periodStart, totalSeries, type SnapshotRow } from '../src/lib/history.ts';
+import { accountSeries, fetchAllPages, indexSeries, periodStart, totalSeries, type SnapshotRow } from '../src/lib/history.ts';
+
+test('indexSeries : placements seuls, mêmes apports, performance de l’indice', () => {
+  const row = (date: string, bank_uid: string | null, manual_id: string | null, value_eur: number, invested_eur: number | null): SnapshotRow =>
+    ({ date, bank_uid, manual_id, value_eur, invested_eur, missing: 0 });
+  const rows = [
+    row('2026-01-01', 'b', null, 1000, null), row('2026-01-01', null, 'p', 1000, 1000),
+    // compte courant ignoré ; placement : apport de 200 et +100 de plus-value
+    row('2026-01-02', 'b', null, 1500, null), row('2026-01-02', null, 'p', 1300, 1200),
+  ];
+  // indice +10 % ; le 31/12 sert de dernière clôture connue pour le 01/01
+  const r = indexSeries(rows, (x) => x.manual_id === 'p', [['2025-12-31', 100], ['2026-01-02', 110]]);
+  assert.deepEqual(r.actual.map((p) => p.value), [1000, 1300]);
+  assert.deepEqual(r.index.map((p) => p.value), [1000, 1000 * 1.1 + 200]);
+});
 
 test('fetchAllPages : lit toutes les pages au-delà de la limite de 1000 lignes du serveur', async () => {
   const all = Array.from({ length: 2500 }, (_, i) => i);

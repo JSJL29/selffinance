@@ -69,6 +69,29 @@ export function totalSeries(rows: SnapshotRow[], visible: { bank: Set<string>; m
     .map((p) => ({ ...p, value: p.value ?? 0 }));
 }
 
+/**
+ * « Et si mes placements avaient suivi le S&P 500 ? » Même valeur au premier jour, mêmes apports (variation
+ * du montant investi), mais l'ensemble évolue chaque jour comme l'indice. `match` : comptes de placement.
+ * `index` : clôtures (date « AAAA-MM-JJ », valeur), on prend la dernière connue.
+ */
+export function indexSeries(rows: SnapshotRow[], match: (r: SnapshotRow) => boolean, index: [string, number][]): { actual: Point[]; index: Point[] } {
+  const actual = sumByDay(rows, match, 'value_eur');
+  const invested = new Map(sumByDay(rows, match, 'invested_eur').map((p) => [p.date, p.value]));
+  const sorted = [...index].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  let k = -1;
+  const level = (date: string) => { while (k + 1 < sorted.length && sorted[k + 1][0] <= date) k++; return k >= 0 ? sorted[k][1] : null; };
+  const out: Point[] = [];
+  let prev: { inv: number; idx: number; cf: number } | null = null;
+  for (const p of actual) {
+    const idx = level(p.date), inv = invested.get(p.date);
+    if (idx == null || inv == null || p.value == null) { out.push({ date: p.date, value: null, doubtful: true }); continue; }
+    const cf: number = prev ? prev.cf * (idx / prev.idx) + (inv - prev.inv) : p.value;
+    out.push({ date: p.date, value: round2(cf), doubtful: p.doubtful });
+    prev = { inv, idx, cf };
+  }
+  return { actual, index: out };
+}
+
 /** Courbe d'un compte ou d'un groupe de comptes (ex. Revolut EUR + USD). */
 export function accountSeries(rows: SnapshotRow[], match: (r: SnapshotRow) => boolean, field: 'value_eur' | 'invested_eur'): Point[] {
   return sumByDay(rows, match, field);

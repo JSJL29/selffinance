@@ -55,6 +55,8 @@ export default function RootLayout() {
           <Stack.Screen name="patrimoine/account-edit" />
           <Stack.Screen name="patrimoine/position-edit" />
           <Stack.Screen name="patrimoine/sell" />
+          <Stack.Screen name="patrimoine/analysis" />
+          <Stack.Screen name="patrimoine/analyses" />
           <Stack.Screen name="patrimoine/dividend" />
           <Stack.Screen name="patrimoine/tax" />
         </Stack.Protected>

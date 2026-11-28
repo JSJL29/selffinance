@@ -133,5 +133,47 @@ begin
   end if;
 end $$;
 
+-- Mémoire : une règle (« r: » || clé) classe les opérations semblables, l'exact passe avant.
+insert into public.manual_accounts (id, name, kind, envelope, currency, cash_balance, transfers_from) values
+  ('00000000-0000-0000-0000-0000000004d1', 'Livret mémoire', 'savings', 'livret', 'EUR', 0, '2026-01-10');
+
+do $$
+declare k text := public.tx_rule_key('test-mt', -50, null, 'VIR LIVRET MEMO 0425');
+begin
+  if public.tx_rule_key('test-mt', -10, null, 'VIR 38972423') is not null then
+    raise exception 'libellé générique : clé non nulle';
+  end if;
+  if k is distinct from public.tx_rule_key('test-mt', -70, null, 'Vir Livret Mémo 0526') then
+    raise exception 'libellés semblables : clés différentes';
+  end if;
+  if k = public.tx_rule_key('test-mt', 50, null, 'VIR LIVRET MEMO 0425') then
+    raise exception 'sens opposé : même clé';
+  end if;
+
+  insert into public.tx_transfers (tx_key, manual_account_id) values ('r:' || k, '00000000-0000-0000-0000-0000000004d1');
+  insert into public.transactions (account_uid, booking_date, amount, currency, description, raw) values
+    ('test-mt', '2026-01-11', -50, 'EUR', 'VIR LIVRET MEMO 0425', '{}'),
+    ('test-mt', '2026-01-12', -70, 'EUR', 'VIR LIVRET MEMO 0526', '{}');
+  if (select count(*) from public.transactions where description like 'VIR LIVRET MEMO%' and internal_label = 'Livret mémoire') <> 2 then
+    raise exception 'règle non appliquée aux nouvelles opérations';
+  end if;
+  if (select transfers from public.manual_account_view where id = '00000000-0000-0000-0000-0000000004d1') is distinct from 120 then
+    raise exception 'règle : virements non comptés';
+  end if;
+
+  -- un choix exact « entre mes banques » l'emporte sur la règle
+  insert into public.tx_transfers (tx_key, manual_account_id)
+    values (public.tx_fingerprint('test-mt', '2026-01-12', -70, null, 'VIR LIVRET MEMO 0526'), null);
+  if not exists (select 1 from public.transactions where description = 'VIR LIVRET MEMO 0526' and internal_label = 'Virement interne') then
+    raise exception 'exact non prioritaire sur la règle';
+  end if;
+  if (select transfers from public.manual_account_view where id = '00000000-0000-0000-0000-0000000004d1') is distinct from 50 then
+    raise exception 'exact : compté par la règle';
+  end if;
+  if not exists (select 1 from public.transaction_view where description = 'VIR LIVRET MEMO 0425' and rule_key = k) then
+    raise exception 'rule_key absente de transaction_view';
+  end if;
+end $$;
+
 select 'OK' as resultat;
 rollback;

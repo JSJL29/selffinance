@@ -149,6 +149,21 @@ export async function setTxCategory(key: string, category: string | null) {
   if (error) throw error;
 }
 
+/** Opérations classées « virement interne » à la main : empreinte (txKey) → id du compte manuel, null = entre mes banques. */
+export async function fetchTxTransfers(): Promise<[string, string | null][]> {
+  const { data, error } = await supabase.from('tx_transfers').select('tx_key, manual_account_id');
+  if (error) throw error;
+  return (data ?? []).map((r) => [r.tx_key, r.manual_account_id]);
+}
+
+/** target undefined : retirer le classement ; null : virement entre mes banques ; id : vers ce compte manuel. */
+export async function setTxTransfer(key: string, target: string | null | undefined) {
+  const { error } = target === undefined
+    ? await supabase.from('tx_transfers').delete().eq('tx_key', key)
+    : await supabase.from('tx_transfers').upsert({ tx_key: key, manual_account_id: target, updated_at: new Date().toISOString() });
+  if (error) throw error;
+}
+
 export async function setManualBalance(uid: string, amount: number | null) {
   const { error } = await supabase
     .from('accounts')

@@ -1,6 +1,6 @@
 // Courbe de l'historique (react-native-svg). Toute la géométrie vient de src/lib/chart.ts (testé).
 import { useId, useMemo, useState } from 'react';
-import { ActivityIndicator, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, type GestureResponderEvent, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { ClipPath, Defs, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { chartState, linePath, nearestIndex, niceTicks, scale, tickLabel, variation, yDomain } from '@/lib/chart';
 import { ErrorBox } from '@/components/ui';
@@ -18,7 +18,8 @@ export function LineChart({ series, height = 180, loading = false, error = null,
 }) {
   const t = useTheme();
   const [width, setWidth] = useState(0);
-  const [active, setActive] = useState<number | null>(null);
+  // 1 doigt : un point ; 2 doigts : deux dates à comparer (indices triés).
+  const [active, setActive] = useState<number[]>([]);
 
   // Axe X : les dates de la 1re série ; les autres séries s'alignent sur ces dates.
   const dates = useMemo(() => series[0]?.points.map((p) => p.date) ?? [], [series]);
@@ -46,16 +47,22 @@ export function LineChart({ series, height = 180, loading = false, error = null,
   }, [series, dates, width, height]);
 
   // Le doigt sur la courbe : point le plus proche (sans bloquer le défilement vertical de l'écran).
+  // Deux doigts : les deux points les plus proches, pour comparer deux dates.
   const xs = geo.xs;
   const responder = useMemo(() => {
-    const pick = (x: number) => setActive(nearestIndex(xs, x));
+    const pick = (e: GestureResponderEvent) => {
+      const touches = e.nativeEvent.touches.length >= 2 ? e.nativeEvent.touches.slice(0, 2) : [e.nativeEvent];
+      const idx = [...new Set(touches.map((tc) => nearestIndex(xs, tc.locationX)))].filter((i) => i >= 0);
+      setActive(idx.sort((a, b) => a - b));
+    };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > Math.abs(g.dy),
-      onPanResponderGrant: (e) => pick(e.nativeEvent.locationX),
-      onPanResponderMove: (e) => pick(e.nativeEvent.locationX),
-      onPanResponderRelease: () => setActive(null),
-      onPanResponderTerminate: () => setActive(null),
+      onMoveShouldSetPanResponder: (_, g) => g.numberActiveTouches >= 2 || Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderTerminationRequest: (_, g) => g.numberActiveTouches < 2, // l'écran ne défile pas pendant une comparaison
+      onPanResponderGrant: pick,
+      onPanResponderMove: pick,
+      onPanResponderRelease: () => setActive([]),
+      onPanResponderTerminate: () => setActive([]),
     });
   }, [xs]);
 
@@ -76,7 +83,6 @@ export function LineChart({ series, height = 180, loading = false, error = null,
   }
 
   const colors = [t.primary, t.muted];
-  const at = active != null && active >= 0 ? active : null;
   const changeColor = !change || change.abs === 0 ? t.muted : change.abs > 0 ? t.success : t.danger;
 
   return (
@@ -112,14 +118,20 @@ export function LineChart({ series, height = 180, loading = false, error = null,
               clipPath={i > 0 ? `url(#${clipId})` : undefined}
               strokeDasharray={series[i].dashed ? '5 4' : undefined} strokeLinejoin="round" strokeLinecap="round" />
           ))}
-          {at != null && (
-            <Line x1={geo.xs[at]} x2={geo.xs[at]} y1={PAD.top} y2={height - PAD.bottom} stroke={t.text} strokeWidth={1} />
+          {active.length === 2 && (
+            <Rect x={geo.xs[active[0]]} y={PAD.top} width={geo.xs[active[1]] - geo.xs[active[0]]}
+              height={height - PAD.top - PAD.bottom} fill={t.primary} opacity={0.12} />
           )}
+          {active.map((i) => (
+            <Line key={`a${i}`} x1={geo.xs[i]} x2={geo.xs[i]} y1={PAD.top} y2={height - PAD.bottom} stroke={t.text} strokeWidth={1} />
+          ))}
         </Svg>
       )}
-      {at != null && (
+      {active.length > 0 && (
         <View pointerEvents="none" style={[s.bubble, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={[s.bubbleText, { color: t.text }]}>{bubble(series, dates[at])}</Text>
+          <Text style={[s.bubbleText, { color: t.text }]}>
+            {active.length === 2 ? compare(series, dates[active[0]], dates[active[1]]) : bubble(series, dates[active[0]])}
+          </Text>
         </View>
       )}
     </View>
@@ -136,6 +148,16 @@ function bubble(series: Series[], date: string): string {
     return `${label}${amount}${p?.doubtful ? ' · incomplet' : ''}`;
   });
   return `${shortDate(date)} : ${lines.join('\n')}`;
+}
+
+/** Deux doigts : « 12 nov. → 3 déc. : +1 234 € (+2,6 %) » par série, du premier au dernier point connu de l'intervalle. */
+function compare(series: Series[], from: string, to: string): string {
+  const lines = series.map((sr) => {
+    const v = variation(sr.points.filter((p) => p.date >= from && p.date <= to));
+    const amount = v ? `${money(v.abs, 'EUR', { sign: true })}${v.pct != null ? ` (${pct(v.pct)})` : ''}` : '—';
+    return `${series.length > 1 ? `${sr.label} ` : ''}${amount}`;
+  });
+  return `${shortDate(from)} → ${shortDate(to)} : ${lines.join('\n')}`;
 }
 
 export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p: Period) => void }) {

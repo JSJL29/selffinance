@@ -12,10 +12,12 @@ type Props = {
   /** Catégorie choisie à la main (sinon devinée) : propose « Automatique ». */
   manual: boolean;
   onPick: (category: string | null) => void;
+  /** Ouvre le classement « virement interne » de cette opération. */
+  onTransfer: () => void;
   onClose: () => void;
 };
 
-export function CategoryPicker({ tx, current, manual, onPick, onClose }: Props) {
+export function CategoryPicker({ tx, current, manual, onPick, onTransfer, onClose }: Props) {
   const t = useTheme();
   return (
     <Modal visible={!!tx} transparent animationType="slide" onRequestClose={onClose}>
@@ -27,6 +29,7 @@ export function CategoryPicker({ tx, current, manual, onPick, onClose }: Props) 
           </Text>
         )}
         <ScrollView>
+          <Row label="C'est un virement interne…" on={false} onPress={onTransfer} icon="swap-horizontal" />
           {manual && (
             <Row label="Automatique (d'après le libellé)" on={false} onPress={() => onPick(null)} icon="refresh" />
           )}
@@ -42,7 +45,7 @@ export function CategoryPicker({ tx, current, manual, onPick, onClose }: Props) 
   );
 }
 
-function Row({ label, on, color, icon, onPress }: { label: string; on: boolean; color?: string; icon?: 'refresh'; onPress: () => void }) {
+function Row({ label, on, color, icon, onPress }: { label: string; on: boolean; color?: string; icon?: 'refresh' | 'swap-horizontal'; onPress: () => void }) {
   const t = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} style={[s.row, { borderColor: t.border }]}>

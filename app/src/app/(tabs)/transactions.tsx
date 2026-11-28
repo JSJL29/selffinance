@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { type Tx, fetchMonthTx, fetchTxCategories, setTxCategory, useLoad } from '@/lib/data';
+import { type Tx, fetchMonthTx, fetchTxCategories, fetchTxTransfers, setTxCategory, setTxTransfer, useLoad } from '@/lib/data';
 import { showAlert } from '@/lib/dialog';
 import { type ListItem, groupByDay, pairTransfers, withoutInternal } from '@/lib/transfers';
 import { fetchManualAccounts } from '@/lib/patrimoine';
@@ -11,6 +11,7 @@ import { bankShortName, useTheme } from '@/lib/theme';
 import { budgetFlow, categorize, isSpending, txKey } from '@/lib/categories';
 import { SpendingFlow } from '@/components/SpendingFlow';
 import { CategoryPicker } from '@/components/CategoryPicker';
+import { TransferPicker } from '@/components/TransferPicker';
 import { Chip, DayHeader, Empty, ErrorBox, Loading, TransferRow, TxRow } from '@/components/ui';
 
 // Choix « masquer les virements internes », gardé sur l'appareil (stockage local, peut être indisponible).
@@ -51,6 +52,18 @@ export default function Transactions() {
     if (!tx) return;
     try { await setTxCategory(txKey(tx), category); txCats.reload(); }
     catch (e) { showAlert('Catégorie non enregistrée', e instanceof Error ? e.message : String(e)); }
+  };
+  // Classer une opération en virement interne (vers Livret A, PEA… ou entre banques) : le solde du compte suit.
+  const txTransfers = useLoad(fetchTxTransfers, [], 'txTransfers');
+  const manualTransfers = useMemo(() => new Map(txTransfers.data ?? []), [txTransfers.data]);
+  const transferTargets = useMemo(() => (manual.data ?? []).filter((m) => !m.sync_source), [manual.data]);
+  const [transferring, setTransferring] = useState<Tx | null>(null);
+  const pickTransfer = async (target: string | null | undefined) => {
+    const tx = transferring;
+    setTransferring(null);
+    if (!tx) return;
+    try { await setTxTransfer(txKey(tx), target); txTransfers.reload(); reload(); manual.reload(); }
+    catch (e) { showAlert('Virement non classé', e instanceof Error ? e.message : String(e)); }
   };
   const budget = useMemo(() => {
     const items = pairTransfers(byBank, manualNames);
@@ -121,13 +134,13 @@ export default function Transactions() {
         }
         renderSectionHeader={({ section }) => <DayHeader iso={section.title} />}
         renderItem={({ item }) => (item.kind === 'tx'
-          ? isSpending(item.tx)
-            ? (
-              <Pressable onPress={() => setEditing(item.tx)} accessibilityHint="Changer la catégorie">
-                <TxRow tx={item.tx} showBank />
-              </Pressable>
-            )
-            : <TxRow tx={item.tx} showBank />
+          ? (
+            <Pressable
+              onPress={() => (isSpending(item.tx) ? setEditing(item.tx) : setTransferring(item.tx))}
+              accessibilityHint={isSpending(item.tx) ? 'Changer la catégorie ou classer en virement interne' : 'Classer en virement interne'}>
+              <TxRow tx={item.tx} showBank />
+            </Pressable>
+          )
           : <TransferRow out={item.out} in={item.in} />)}
         ListEmptyComponent={data ? <Empty text="Aucune opération ce mois-ci." /> : error ? undefined : <Loading compact />}
         contentContainerStyle={{ paddingBottom: 32 }}
@@ -135,6 +148,11 @@ export default function Transactions() {
       <CategoryPicker
         tx={editing} current={editing && categorize(editing, manualCats).key}
         manual={!!editing && manualCats.has(txKey(editing))} onPick={pick} onClose={() => setEditing(null)}
+        onTransfer={() => { setTransferring(editing); setEditing(null); }}
+      />
+      <TransferPicker
+        tx={transferring} accounts={transferTargets} onPick={pickTransfer} onClose={() => setTransferring(null)}
+        current={transferring ? manualTransfers.get(txKey(transferring)) : undefined}
       />
     </SafeAreaView>
   );

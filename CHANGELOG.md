@@ -3,6 +3,12 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.3.0 (mise à jour du 28/11/2026)
+
+- **Classer un virement en « interne » à la main** : dans Transactions, toucher une opération → « C'est un virement interne… » (ou directement pour une rentrée / un virement déjà interne). Choix : un compte manuel (Livret A, PEA Fortuneo…) dont le cash suit aussitôt, ou « Entre mes banques » (SG → Fortuneo). Gardé en base, même quand la synchro réécrit l'opération.
+- **À faire** : `npx supabase db push` (table `tx_transfers`). APK : mise à jour automatique.
+- Action manuelle : aucune.
+
 ## 1.3.0 (mise à jour du 19/11/2026)
 
 - **Analyse d'un titre** : toucher une action ou un ETF (IBKR), ou « Analyser » sur une position, donne Acheter / Renforcer / Garder / Alléger / Vendre avec le détail des règles : valorisation face au secteur (Damodaran janv. 2026), qualité (F-score, rentabilité, rachats), momentum, révisions d'analystes, risque, drapeaux rouges. ETF notés sur la tendance ; ETF à levier sur leur indice. Barème et sources : `reports/Règles de notation des actions.md`.

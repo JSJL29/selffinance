@@ -89,5 +89,49 @@ begin
   end if;
 end $$;
 
+-- Opération classée à la main : vers un compte manuel sans libellé, puis entre banques, puis retirée.
+insert into public.manual_accounts (id, name, kind, envelope, currency, cash_balance, transfers_from) values
+  ('00000000-0000-0000-0000-0000000004c1', 'Livret manuel', 'savings', 'livret', 'EUR', 100, '2026-01-10');
+insert into public.transactions (account_uid, booking_date, amount, currency, description, raw) values
+  ('test-mt', '2026-01-11', -400, 'EUR', 'VIR SG TEST C1', '{}');
+
+do $$
+declare k text := public.tx_fingerprint('test-mt', '2026-01-11', -400, null, 'VIR SG TEST C1');
+begin
+  if exists (select 1 from public.transactions where description = 'VIR SG TEST C1' and is_internal) then
+    raise exception 'opération classée interne sans classement';
+  end if;
+
+  insert into public.tx_transfers (tx_key, manual_account_id) values (k, '00000000-0000-0000-0000-0000000004c1');
+  if not exists (select 1 from public.transactions where description = 'VIR SG TEST C1' and is_internal and internal_label = 'Livret manuel') then
+    raise exception 'classement à la main non appliqué';
+  end if;
+  if (select transfers from public.manual_account_view where id = '00000000-0000-0000-0000-0000000004c1') is distinct from 400 then
+    raise exception 'virement classé à la main non compté';
+  end if;
+
+  -- la synchro réinsère l'opération (nouvel id) : le classement reste
+  delete from public.transactions where description = 'VIR SG TEST C1';
+  insert into public.transactions (account_uid, booking_date, amount, currency, description, raw)
+    values ('test-mt', '2026-01-11', -400, 'EUR', 'VIR SG TEST C1', '{}');
+  if not exists (select 1 from public.transactions where description = 'VIR SG TEST C1' and internal_label = 'Livret manuel') then
+    raise exception 'classement perdu après réinsertion';
+  end if;
+
+  -- entre mes banques : interne, mais sans compte manuel
+  update public.tx_transfers set manual_account_id = null where tx_key = k;
+  if not exists (select 1 from public.transactions where description = 'VIR SG TEST C1' and is_internal and internal_label = 'Virement interne') then
+    raise exception 'virement entre banques non classé';
+  end if;
+  if (select transfers from public.manual_account_view where id = '00000000-0000-0000-0000-0000000004c1') is distinct from 0 then
+    raise exception 'virement entre banques compté dans un compte manuel';
+  end if;
+
+  delete from public.tx_transfers where tx_key = k;
+  if exists (select 1 from public.transactions where description = 'VIR SG TEST C1' and is_internal) then
+    raise exception 'classement retiré mais opération toujours interne';
+  end if;
+end $$;
+
 select 'OK' as resultat;
 rollback;

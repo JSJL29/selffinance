@@ -2,13 +2,16 @@ import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { type Tx, fetchMonthTx, fetchTxCategories, fetchTxTransfers, setTxCategory, setTxTransfer, useLoad } from '@/lib/data';
+import {
+  type Tx, addCategory, deleteCategory, fetchCustomCategories, fetchMonthTx, fetchTxCategories, fetchTxTransfers,
+  hideCategory, setTxCategory, setTxTransfer, unhideCategories, useLoad,
+} from '@/lib/data';
 import { showAlert } from '@/lib/dialog';
 import { type ListItem, groupByDay, pairTransfers, withoutInternal } from '@/lib/transfers';
 import { fetchManualAccounts } from '@/lib/patrimoine';
 import { money, monthLabel } from '@/lib/format';
 import { bankShortName, useTheme } from '@/lib/theme';
-import { budgetFlow, categorize, choiceKeys, choiceOf, isSpending } from '@/lib/categories';
+import { type Category, budgetFlow, catalog, categorize, choiceKeys, choiceOf, isCustom, isSpending, nextColor } from '@/lib/categories';
 import { SpendingFlow } from '@/components/SpendingFlow';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { TransferPicker } from '@/components/TransferPicker';
@@ -65,10 +68,25 @@ export default function Transactions() {
     try { await setTxTransfer(choiceKeys(tx), target); txTransfers.reload(); reload(); manual.reload(); }
     catch (e) { showAlert('Virement non classé', e instanceof Error ? e.message : String(e)); }
   };
+  // Catégories créées / masquées par l'utilisateur.
+  const customCats = useLoad(fetchCustomCategories, [], 'customCategories');
+  const cat = useMemo(() => catalog(customCats.data ?? []), [customCats.data]);
+  const run = async (title: string, f: () => Promise<void>) => {
+    try { await f(); customCats.reload(); txCats.reload(); }
+    catch (e) { showAlert(title, e instanceof Error ? e.message : String(e)); }
+  };
+  const createCat = (label: string, group: string) => run('Catégorie non créée', () =>
+    addCategory(label, group, nextColor((customCats.data ?? []).filter((r) => isCustom(r.key)).length)));
+  const removeCat = (c: Category) => (isCustom(c.key)
+    ? showAlert(`Supprimer « ${c.label} » ?`, 'Ses opérations repasseront en catégorie automatique.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Supprimer', style: 'destructive', onPress: () => run('Catégorie non supprimée', () => deleteCategory(c.key)) },
+    ])
+    : run('Catégorie non masquée', () => hideCategory(c.key)));
   const budget = useMemo(() => {
     const items = pairTransfers(byBank, manualNames);
-    return budgetFlow(hideInternal ? withoutInternal(items) : items, manualCats);
-  }, [byBank, manualNames, hideInternal, manualCats]);
+    return budgetFlow(hideInternal ? withoutInternal(items) : items, manualCats, cat);
+  }, [byBank, manualNames, hideInternal, manualCats, cat]);
   const [sel, setSel] = useState<string | null>(null);
   const node = budget.nodes.some((n) => n.id === sel) ? sel : null;
   const shown = useMemo(() => {
@@ -146,9 +164,10 @@ export default function Transactions() {
         contentContainerStyle={{ paddingBottom: 32 }}
       />
       <CategoryPicker
-        tx={editing} current={editing && categorize(editing, manualCats).key}
+        tx={editing} current={editing && categorize(editing, manualCats, cat).key} catalog={cat}
         manual={!!editing && choiceOf(editing, manualCats) !== undefined} onPick={pick} onClose={() => setEditing(null)}
         onTransfer={() => { setTransferring(editing); setEditing(null); }}
+        onCreate={createCat} onRemove={removeCat} onUnhide={() => run('Catégories non réaffichées', unhideCategories)}
       />
       <TransferPicker
         tx={transferring} accounts={transferTargets} onPick={pickTransfer} onClose={() => setTransferring(null)}

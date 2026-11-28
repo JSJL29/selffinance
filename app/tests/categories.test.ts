@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetFlow as flow, categorize, choiceKeys, choiceOf, incomeLabel, txKey } from '../src/lib/categories.ts';
+import { budgetFlow as flow, catalog, categorize, choiceKeys, choiceOf, incomeLabel, txKey } from '../src/lib/categories.ts';
 import { pairTransfers } from '../src/lib/transfers.ts';
 import type { Tx } from '../src/lib/data.ts';
 
@@ -107,4 +107,21 @@ test('mémoire : la règle classe les opérations semblables, l’exact passe av
   assert.deepEqual(choiceKeys(g), [txKey(g)]);
   assert.equal(choiceOf(g, new Map([['r:', 'x']])), undefined);
   assert.equal(choiceOf(a, new Map<string, string | null>([[txKey(a), null]])), null, 'valeur null gardée (entre banques)');
+});
+
+test('catégories créées et masquées', () => {
+  const cat = catalog([
+    { key: 'c:1', label: 'Chat', grp: 'quotidien', color: '#123456', hidden: false },
+    { key: 'courses', label: null, grp: null, color: null, hidden: true },
+    { key: 'autres', label: null, grp: null, color: null, hidden: true },
+  ]);
+  const t = tx(-40, 'CROQUETTES SARL');
+  const manual = new Map([[txKey(t), 'c:1']]);
+  assert.equal(categorize(t, manual, cat).key, 'c:1');
+  const b = flow(pairTransfers([tx(100, 'SALAIRE'), t]), manual, cat);
+  assert.deepEqual(b.nodes.filter((x) => x.col >= 2).map((x) => [x.id, x.value]), [['g:quotidien', 40], ['c:c:1', 40], ['reste', 60]]);
+  assert.equal(categorize(t, manual).key, 'autres', 'catégorie supprimée : retour automatique');
+  assert.equal(categorize(tx(-30, 'CARREFOUR CITY'), undefined, cat).key, 'autres', 'masquée : mots-clés ignorés');
+  assert.ok(!cat.all.some((c) => c.key === 'courses'));
+  assert.equal(cat.all[cat.all.length - 1].key, 'autres', '« Autres » jamais masquée, toujours en dernier');
 });

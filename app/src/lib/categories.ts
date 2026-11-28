@@ -7,7 +7,7 @@ import type { ListItem } from './transfers';
 export type Group = { key: string; label: string; color: string };
 export type Category = { key: string; label: string; color: string; group: string };
 
-const GROUPS: Group[] = [
+export const GROUPS: Group[] = [
   { key: 'logement', label: 'Logement', color: '#8B5CF6' },
   { key: 'quotidien', label: 'Vie quotidienne', color: '#22C55E' },
   { key: 'transport', label: 'Transports', color: '#0EA5E9' },
@@ -44,8 +44,27 @@ export const OTHER: Category = { key: 'autres', label: 'Autres', color: '#9CA3AF
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const text = (t: Tx) => norm(`${t.counterparty ?? ''} ${t.description ?? ''}`);
 
-/** Catégories proposées quand on corrige une dépense à la main. */
+/** Catégories fixes (mots-clés ci-dessus), « Autres » en dernier. */
 export const CATEGORIES: Category[] = [...RULES.map(({ key, label, color, group }) => ({ key, label, color, group })), OTHER];
+
+/** Ligne de custom_categories : catégorie créée (clé « c:… ») ou catégorie fixe masquée (hidden seul). */
+export type CustomRow = { key: string; label: string | null; grp: string | null; color: string | null; hidden: boolean };
+/** Catégories proposées (fixes non masquées + créées, « Autres » en dernier) et clés masquées. */
+export type Catalog = { all: Category[]; hidden: Set<string> };
+
+export function catalog(rows: CustomRow[] = []): Catalog {
+  const hidden = new Set(rows.filter((r) => r.hidden && r.key !== OTHER.key).map((r) => r.key));
+  const custom = rows
+    .filter((r) => !r.hidden && r.label && r.grp && GROUPS.some((g) => g.key === r.grp))
+    .map((r) => ({ key: r.key, label: r.label!, color: r.color ?? OTHER.color, group: r.grp! }));
+  return { all: [...CATEGORIES.filter((c) => c !== OTHER && !hidden.has(c.key)), ...custom, OTHER], hidden };
+}
+export const DEFAULT_CATALOG = catalog();
+export const isCustom = (key: string) => key.startsWith('c:');
+
+const PALETTE = ['#0D9488', '#D946EF', '#84CC16', '#F43F5E', '#3B82F6', '#A16207', '#06B6D4', '#9333EA'];
+/** Couleur d'une nouvelle catégorie, d'après le nombre de catégories déjà créées. */
+export const nextColor = (n: number) => PALETTE[n % PALETTE.length];
 export const groupLabel = (key: string) => groupOf(key).label;
 
 /** Empreinte stable d'une opération : la synchro la réinsère avec un nouvel id. */
@@ -64,12 +83,12 @@ export function choiceOf<V>(t: Tx, m: Map<string, V> | undefined): V | undefined
 }
 
 /** Catégorie choisie à la main (exacte ou par règle), sinon devinée sur le libellé. */
-export function categorize(t: Tx, manual?: Map<string, string>): Category {
+export function categorize(t: Tx, manual?: Map<string, string>, cat: Catalog = DEFAULT_CATALOG): Category {
   const forced = choiceOf(t, manual);
-  const c = forced && CATEGORIES.find((x) => x.key === forced);
+  const c = forced && cat.all.find((x) => x.key === forced);
   if (c) return c;
   const s = text(t);
-  return RULES.find((r) => r.words.test(s)) ?? OTHER;
+  return RULES.find((r) => !cat.hidden.has(r.key) && r.words.test(s)) ?? OTHER;
 }
 
 /** Nom de la source d'une rentrée. */
@@ -96,7 +115,7 @@ export type Budget = {
  * en net par destination. Plus envoyé que repris → « Épargne et placements » ; plus repris qu'envoyé → « Repris » à gauche.
  * Un virement SG → BNP (apparié) n'est ni dépense ni épargne. `items` : sortie de pairTransfers.
  */
-export function budgetFlow(items: ListItem[], manual?: Map<string, string>): Budget {
+export function budgetFlow(items: ListItem[], manual?: Map<string, string>, cat: Catalog = DEFAULT_CATALOG): Budget {
   const add = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
   const members = new Map<string, Set<number>>();
   const tag = (id: string, t: Tx) => members.set(id, (members.get(id) ?? new Set()).add(t.id));
@@ -110,7 +129,7 @@ export function budgetFlow(items: ListItem[], manual?: Map<string, string>): Bud
     if (t.amount_eur == null) continue;
     if (isIncome(t)) { const l = incomeLabel(t); add(incomes, l, t.amount_eur); tag(`in:${l}`, t); }
     else if (isSpending(t)) {
-      const c = categorize(t, manual);
+      const c = categorize(t, manual, cat);
       add(groups, c.group, -t.amount_eur); add(cats, c.key, -t.amount_eur);
       tag(`g:${c.group}`, t); tag(`c:${c.key}`, t);
     } else if (t.is_internal) {
@@ -150,7 +169,7 @@ export function budgetFlow(items: ListItem[], manual?: Map<string, string>): Bud
     links.push({ from: 'budget', to: `g:${key}`, value: v });
     const children = key === EPARGNE.key
       ? [...savings].map(([name, cv]) => ({ id: `s:${name}`, label: name, color: '#FBBF24', value: cv }))
-      : desc(cats).map(([k, cv]) => ({ c: CATEGORIES.find((r) => r.key === k) ?? OTHER, cv }))
+      : desc(cats).map(([k, cv]) => ({ c: cat.all.find((r) => r.key === k) ?? OTHER, cv }))
         .filter(({ c }) => c.group === key && c.label !== g.label)
         .map(({ c, cv }) => ({ id: `c:${c.key}`, label: c.label, color: c.color, value: cv }));
     for (const ch of children) {

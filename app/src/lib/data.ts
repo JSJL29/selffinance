@@ -3,6 +3,7 @@ import { useFocusEffect, useIsFocused } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import type { CustomRow } from './categories';
 import { supabase } from './supabase';
 import { makeLogoLookup } from './logos';
 import { isoDay } from './format';
@@ -149,6 +150,37 @@ export async function setTxCategory(keys: string[], category: string | null) {
   const { error } = category
     ? await supabase.from('tx_categories').upsert(keys.map((tx_key) => ({ tx_key, category, updated_at })))
     : await supabase.from('tx_categories').delete().in('tx_key', keys);
+  if (error) throw error;
+}
+
+/** Catégories créées et catégories fixes masquées. */
+export async function fetchCustomCategories(): Promise<CustomRow[]> {
+  const { data, error } = await supabase.from('custom_categories').select('key, label, grp, color, hidden').order('created_at');
+  if (error) throw error;
+  return (data ?? []) as CustomRow[];
+}
+
+export async function addCategory(label: string, grp: string, color: string) {
+  const { error } = await supabase.from('custom_categories').insert({ key: `c:${Date.now().toString(36)}`, label: label.trim(), grp, color });
+  if (error) throw error;
+}
+
+/** Supprime une catégorie créée ; ses opérations repassent en automatique. */
+export async function deleteCategory(key: string) {
+  const r1 = await supabase.from('tx_categories').delete().eq('category', key);
+  if (r1.error) throw r1.error;
+  const r2 = await supabase.from('custom_categories').delete().eq('key', key);
+  if (r2.error) throw r2.error;
+}
+
+/** Masque une catégorie fixe (plus proposée, mots-clés ignorés). */
+export async function hideCategory(key: string) {
+  const { error } = await supabase.from('custom_categories').upsert({ key, hidden: true });
+  if (error) throw error;
+}
+
+export async function unhideCategories() {
+  const { error } = await supabase.from('custom_categories').delete().eq('hidden', true);
   if (error) throw error;
 }
 

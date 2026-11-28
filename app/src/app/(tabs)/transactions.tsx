@@ -8,7 +8,7 @@ import { type ListItem, groupByDay, pairTransfers, withoutInternal } from '@/lib
 import { fetchManualAccounts } from '@/lib/patrimoine';
 import { money, monthLabel } from '@/lib/format';
 import { bankShortName, useTheme } from '@/lib/theme';
-import { budgetFlow, categorize, isSpending, txKey } from '@/lib/categories';
+import { budgetFlow, categorize, choiceKeys, choiceOf, isSpending } from '@/lib/categories';
 import { SpendingFlow } from '@/components/SpendingFlow';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { TransferPicker } from '@/components/TransferPicker';
@@ -50,7 +50,7 @@ export default function Transactions() {
     const tx = editing;
     setEditing(null);
     if (!tx) return;
-    try { await setTxCategory(txKey(tx), category); txCats.reload(); }
+    try { await setTxCategory(choiceKeys(tx), category); txCats.reload(); }
     catch (e) { showAlert('Catégorie non enregistrée', e instanceof Error ? e.message : String(e)); }
   };
   // Classer une opération en virement interne (vers Livret A, PEA… ou entre banques) : le solde du compte suit.
@@ -62,7 +62,7 @@ export default function Transactions() {
     const tx = transferring;
     setTransferring(null);
     if (!tx) return;
-    try { await setTxTransfer(txKey(tx), target); txTransfers.reload(); reload(); manual.reload(); }
+    try { await setTxTransfer(choiceKeys(tx), target); txTransfers.reload(); reload(); manual.reload(); }
     catch (e) { showAlert('Virement non classé', e instanceof Error ? e.message : String(e)); }
   };
   const budget = useMemo(() => {
@@ -147,12 +147,12 @@ export default function Transactions() {
       />
       <CategoryPicker
         tx={editing} current={editing && categorize(editing, manualCats).key}
-        manual={!!editing && manualCats.has(txKey(editing))} onPick={pick} onClose={() => setEditing(null)}
+        manual={!!editing && choiceOf(editing, manualCats) !== undefined} onPick={pick} onClose={() => setEditing(null)}
         onTransfer={() => { setTransferring(editing); setEditing(null); }}
       />
       <TransferPicker
         tx={transferring} accounts={transferTargets} onPick={pickTransfer} onClose={() => setTransferring(null)}
-        current={transferring ? manualTransfers.get(txKey(transferring)) : undefined}
+        current={transferring ? choiceOf(transferring, manualTransfers) : undefined}
       />
     </SafeAreaView>
   );

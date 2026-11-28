@@ -44,6 +44,8 @@ export type Tx = {
   iban: string | null;
   /** null si le taux de change de la devise est inconnu. */
   amount_eur: number | null;
+  /** Clé « opérations semblables » calculée par la base ; null si le libellé est trop générique. */
+  rule_key?: string | null;
 };
 
 /** Un « compte » affiché : Revolut EUR/USD/GBP partagent le même IBAN et sont regroupés. */
@@ -103,7 +105,7 @@ export async function fetchAccounts(): Promise<AccountRow[]> {
   })) as AccountRow[];
 }
 
-const TX_COLS = 'id, account_uid, booking_date, amount, currency, counterparty, description, status, is_internal, internal_label, bank, iban, amount_eur';
+const TX_COLS = 'id, account_uid, booking_date, amount, currency, counterparty, description, status, is_internal, internal_label, bank, iban, amount_eur, rule_key';
 
 const normTx = (r: Record<string, unknown>) => ({ ...r, amount: Number(r.amount), amount_eur: r.amount_eur == null ? null : Number(r.amount_eur) }) as Tx;
 
@@ -141,11 +143,12 @@ export async function fetchTxCategories(): Promise<[string, string][]> {
   return (data ?? []).map((r) => [r.tx_key, r.category]);
 }
 
-/** category null : revenir à la catégorie devinée. */
-export async function setTxCategory(key: string, category: string | null) {
+/** keys : empreinte exacte et règle (choiceKeys). category null : revenir à la catégorie devinée. */
+export async function setTxCategory(keys: string[], category: string | null) {
+  const updated_at = new Date().toISOString();
   const { error } = category
-    ? await supabase.from('tx_categories').upsert({ tx_key: key, category, updated_at: new Date().toISOString() })
-    : await supabase.from('tx_categories').delete().eq('tx_key', key);
+    ? await supabase.from('tx_categories').upsert(keys.map((tx_key) => ({ tx_key, category, updated_at })))
+    : await supabase.from('tx_categories').delete().in('tx_key', keys);
   if (error) throw error;
 }
 
@@ -156,11 +159,12 @@ export async function fetchTxTransfers(): Promise<[string, string | null][]> {
   return (data ?? []).map((r) => [r.tx_key, r.manual_account_id]);
 }
 
-/** target undefined : retirer le classement ; null : virement entre mes banques ; id : vers ce compte manuel. */
-export async function setTxTransfer(key: string, target: string | null | undefined) {
+/** keys : empreinte exacte et règle (choiceKeys). target undefined : retirer ; null : entre mes banques ; id : vers ce compte manuel. */
+export async function setTxTransfer(keys: string[], target: string | null | undefined) {
+  const updated_at = new Date().toISOString();
   const { error } = target === undefined
-    ? await supabase.from('tx_transfers').delete().eq('tx_key', key)
-    : await supabase.from('tx_transfers').upsert({ tx_key: key, manual_account_id: target, updated_at: new Date().toISOString() });
+    ? await supabase.from('tx_transfers').delete().in('tx_key', keys)
+    : await supabase.from('tx_transfers').upsert(keys.map((tx_key) => ({ tx_key, manual_account_id: target, updated_at })));
   if (error) throw error;
 }
 

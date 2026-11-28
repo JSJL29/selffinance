@@ -22,9 +22,14 @@ export function TransferPicker({ tx, accounts, current, onPick, onClose }: Props
       <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
       <View style={[s.sheet, { backgroundColor: t.card, borderColor: t.border }]}>
         {tx && (
-          <Text style={[s.head, { color: t.text }]} numberOfLines={1}>
-            Virement interne · {txTitle(tx)} · {money(tx.amount, tx.currency, { sign: true })}
-          </Text>
+          <View style={s.headBox}>
+            <Text style={[s.head, { color: t.text }]} numberOfLines={1}>
+              Virement interne · {txTitle(tx)} · {money(tx.amount, tx.currency, { sign: true })}
+            </Text>
+            <Text style={[s.memo, { color: t.muted }]}>
+              {tx.rule_key ? 'Mémorisé pour les opérations comme celle-ci' : 'Libellé trop générique : cette opération seulement'}
+            </Text>
+          </View>
         )}
         <ScrollView>
           {current !== undefined && <Row label="Retirer (opération normale)" on={false} icon="refresh" onPress={() => onPick(undefined)} />}
@@ -52,7 +57,9 @@ function Row({ label, on, icon, onPress }: { label: string; on: boolean; icon: '
 const s = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   sheet: { maxHeight: '70%', borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, paddingBottom: 24 },
-  head: { fontSize: 15, fontWeight: '700', padding: 16 },
+  headBox: { padding: 16, gap: 4 },
+  head: { fontSize: 15, fontWeight: '700' },
+  memo: { fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13, borderTopWidth: StyleSheet.hairlineWidth },
   label: { flex: 1, fontSize: 15 },
   bold: { fontWeight: '700' },

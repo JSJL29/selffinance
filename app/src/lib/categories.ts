@@ -51,9 +51,21 @@ export const groupLabel = (key: string) => groupOf(key).label;
 /** Empreinte stable d'une opération : la synchro la réinsère avec un nouvel id. */
 export const txKey = (t: Tx) => [t.account_uid, t.booking_date, t.amount, t.counterparty ?? '', t.description ?? ''].join('|');
 
-/** Catégorie choisie à la main (empreinte → clé de catégorie), sinon devinée sur le libellé. */
+/** Clé de la règle « opérations semblables » (calculée par la base), null si le libellé est trop générique. */
+export const ruleKey = (t: Tx) => (t.rule_key ? `r:${t.rule_key}` : null);
+
+/** Clés sous lesquelles enregistrer un choix à la main : l'opération exacte, et la règle s'il y en a une. */
+export const choiceKeys = (t: Tx) => { const r = ruleKey(t); return r ? [txKey(t), r] : [txKey(t)]; };
+
+/** Choix à la main : l'opération exacte d'abord, puis la règle (valeur null possible, d'où has). */
+export function choiceOf<V>(t: Tx, m: Map<string, V> | undefined): V | undefined {
+  for (const k of choiceKeys(t)) if (m?.has(k)) return m.get(k);
+  return undefined;
+}
+
+/** Catégorie choisie à la main (exacte ou par règle), sinon devinée sur le libellé. */
 export function categorize(t: Tx, manual?: Map<string, string>): Category {
-  const forced = manual?.get(txKey(t));
+  const forced = choiceOf(t, manual);
   const c = forced && CATEGORIES.find((x) => x.key === forced);
   if (c) return c;
   const s = text(t);

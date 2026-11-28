@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { budgetFlow as flow, categorize, incomeLabel, txKey } from '../src/lib/categories.ts';
+import { budgetFlow as flow, categorize, choiceKeys, choiceOf, incomeLabel, txKey } from '../src/lib/categories.ts';
 import { pairTransfers } from '../src/lib/transfers.ts';
 import type { Tx } from '../src/lib/data.ts';
 
@@ -92,4 +92,19 @@ test('opérations de chaque bloc, pour filtrer la liste', () => {
   assert.deepEqual(ids('c:courses'), [month[3].id, month[4].id]);
   assert.deepEqual(ids('g:epargne'), [month[6].id]); // pas le virement SG → BNP
   assert.ok(!b.members.has('reste') && !b.members.has('budget'));
+});
+
+test('mémoire : la règle classe les opérations semblables, l’exact passe avant, libellé générique = exact seulement', () => {
+  const a = tx(-4.2, 'BOULANGERIE PAUL 12', { rule_key: 'sg|out|boulangerie paul #' });
+  const b = tx(-3.9, 'BOULANGERIE PAUL 13', { rule_key: 'sg|out|boulangerie paul #', booking_date: '2026-11-20' });
+  const manual = new Map(choiceKeys(a).map((k) => [k, 'loisirs']));
+  assert.deepEqual(choiceKeys(a), [txKey(a), 'r:sg|out|boulangerie paul #']);
+  assert.equal(categorize(b, manual).key, 'loisirs', 'opération semblable');
+  manual.set(txKey(b), 'courses');
+  assert.equal(categorize(b, manual).key, 'courses', 'exact prioritaire');
+  assert.equal(categorize(a, manual).key, 'loisirs');
+  const g = tx(-50, 'VIR 38972423', { rule_key: null });
+  assert.deepEqual(choiceKeys(g), [txKey(g)]);
+  assert.equal(choiceOf(g, new Map([['r:', 'x']])), undefined);
+  assert.equal(choiceOf(a, new Map<string, string | null>([[txKey(a), null]])), null, 'valeur null gardée (entre banques)');
 });

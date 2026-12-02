@@ -3,6 +3,12 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.3.0 (mise à jour du 02/12/2026)
+
+- **Patrimoine : une seule courbe** avec des boutons « Total » / « Face au S&P 500 », et « Bourse seulement » pour retirer comptes bancaires et épargne (livrets) du total.
+- **À faire** : rien côté serveur. APK : mise à jour automatique.
+- Action manuelle : aucune.
+
 ## 1.3.0 (mise à jour du 28/11/2026)
 
 - **Classer un virement en « interne » à la main** : dans Transactions, toucher une opération → « C'est un virement interne… » (ou directement pour une rentrée / un virement déjà interne). Choix : un compte manuel (Livret A, PEA Fortuneo…) dont le cash suit aussitôt, ou « Entre mes banques » (SG → Fortuneo). Gardé en base, même quand la synchro réécrit l'opération.

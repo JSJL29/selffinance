@@ -39,10 +39,12 @@ export default function Patrimoine() {
   const [period, setPeriod] = useState<Period>('3M');
   const history = useLoad(() => fetchWealthHistory(periodStart(period, isoDay(new Date()))), [period], `wealth:${period}`);
   const sp500 = useLoad(fetchSp500Eur, [], 'sp500eur');
+  const [vsIndex, setVsIndex] = useState(false); // courbe affichée : total ou placements face au S&P 500
+  const [marketOnly, setMarketOnly] = useState(false); // sans comptes bancaires ni épargne (livrets)
   const totalCurve = useMemo(() => totalSeries(history.data ?? [], {
-    bank: new Set((bank.data ?? []).filter((a) => !a.hidden).map((a) => a.uid)),
-    manual: new Set((manual.data ?? []).filter((m) => !m.hidden).map((m) => m.id)),
-  }), [history.data, bank.data, manual.data]);
+    bank: new Set(marketOnly ? [] : (bank.data ?? []).filter((a) => !a.hidden).map((a) => a.uid)),
+    manual: new Set((manual.data ?? []).filter((m) => !m.hidden && (!marketOnly || m.kind === 'investment')).map((m) => m.id)),
+  }), [history.data, bank.data, manual.data, marketOnly]);
   // Placements (comptes de placement visibles) face au S&P 500, mêmes apports.
   const vsSp = useMemo(() => {
     const ids = new Set((manual.data ?? []).filter((m) => !m.hidden && m.kind === 'investment').map((m) => m.id));
@@ -77,26 +79,30 @@ export default function Patrimoine() {
             <Text style={[s.small, { color: t.muted }]}>Cours mis à jour {ago(quotedAt.data)}</Text>
           )}
           <View style={s.chart}>
-            <LineChart series={[{ points: totalCurve, label: 'Total' }]}
-              loading={!history.data} error={history.error} onRetry={history.reload} />
-            <PeriodPicker value={period} onChange={setPeriod} />
-          </View>
-          {vsSp && (
-            <View style={s.chart}>
-              <Text style={[s.small, { color: t.text, fontWeight: '600' }]}>Placements face au S&P 500</Text>
+            <View style={s.chips}>
+              <Chip label="Total" on={!vsSp || !vsIndex} onPress={() => setVsIndex(false)} />
+              {vsSp && <Chip label="Face au S&P 500" on={vsIndex} onPress={() => setVsIndex(true)} />}
+              {/* la comparaison S&P ne porte déjà que sur les placements */}
+              {!(vsSp && vsIndex) && <Chip label="Bourse seulement" on={marketOnly} onPress={() => setMarketOnly(!marketOnly)} />}
+            </View>
+            {vsSp && vsIndex ? (
               <LineChart series={[{ points: vsSp.actual, label: 'Placements' }, { points: vsSp.index, label: 'S&P 500', dashed: true }]}
                 loading={!history.data} error={history.error} onRetry={history.reload} />
-              {lastMine != null && lastSp != null && (
-                <Text style={[s.small, { color: t.muted, marginTop: 6 }]}>
-                  Pointillés : mêmes apports placés dans le S&P 500 (dividendes réinvestis, en euros) depuis le début de la
-                  période : {money(lastSp)}, soit{' '}
-                  <Text style={{ color: lastMine >= lastSp ? t.success : t.danger, fontWeight: '600' }}>
-                    {money(lastMine - lastSp, 'EUR', { sign: true })}
-                  </Text>{' '}pour tes placements.
-                </Text>
-              )}
-            </View>
-          )}
+            ) : (
+              <LineChart series={[{ points: totalCurve, label: marketOnly ? 'Placements' : 'Total' }]}
+                loading={!history.data} error={history.error} onRetry={history.reload} />
+            )}
+            <PeriodPicker value={period} onChange={setPeriod} />
+            {vsSp && vsIndex && lastMine != null && lastSp != null && (
+              <Text style={[s.small, { color: t.muted, marginTop: 6 }]}>
+                Pointillés : mêmes apports placés dans le S&P 500 (dividendes réinvestis, en euros) depuis le début de la
+                période : {money(lastSp)}, soit{' '}
+                <Text style={{ color: lastMine >= lastSp ? t.success : t.danger, fontWeight: '600' }}>
+                  {money(lastMine - lastSp, 'EUR', { sign: true })}
+                </Text>{' '}pour tes placements.
+              </Text>
+            )}
+          </View>
           <Pressable onPress={() => router.push('/patrimoine/tax')} hitSlop={8} style={s.taxLink}>
             <Ionicons name="receipt-outline" size={15} color={t.primary} />
             <Text style={{ color: t.primary, fontSize: 14, fontWeight: '600' }}>Bilan fiscal {new Date().getFullYear()}</Text>
@@ -177,6 +183,16 @@ function ConnectIbkr({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
+function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} hitSlop={6} accessibilityRole="button" accessibilityState={{ selected: on }}
+      style={[s.chip, { borderColor: on ? t.primary : t.border, backgroundColor: on ? t.tag : 'transparent' }]}>
+      <Text style={{ color: on ? t.primary : t.muted, fontWeight: '600', fontSize: 13 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 function Section({ title, amount }: { title: string; amount: number }) {
   const t = useTheme();
   return (
@@ -223,6 +239,8 @@ const s = StyleSheet.create({
   total: { fontSize: 36, fontWeight: '700', marginVertical: 4, fontVariant: ['tabular-nums'] },
   small: { fontSize: 13 },
   chart: { marginTop: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  chip: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
   taxLink: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 10 },
   section: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 },
   sectionTitle: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, fontVariant: ['tabular-nums'] },

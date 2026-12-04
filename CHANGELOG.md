@@ -6,7 +6,8 @@ Chaque version indique ce qu'il faut faire après le `git pull`. **« Action man
 ## 1.3.0 (mise à jour du 05/12/2026)
 
 - **Historique des placements** : un virement vers le cash d'un compte de placement (PEA, CTO…) compte comme un apport, plus comme une plus-value, dans « Face au S&P 500 » et la ligne « Investi ». Investi = titres au PRU + liquidités − gains encaissés (ventes, dividendes). Photos déjà prises rattrapées.
-- **À faire** : `npx supabase db push` (migration `snapshot_invested_cash`). APK : rien.
+- **Reconnexion d'une banque** : un compte du même IBAN que la banque ne partage plus (ex. sous-compte GBP Revolut) est masqué au lieu de rester en erreur ; repartagé plus tard, il réapparaît. La synchro ignore les comptes masqués.
+- **À faire** : `npx supabase db push` (migrations `snapshot_invested_cash`, `adopt_hide_unshared`), `npx supabase functions deploy sync --use-api`. APK : rien.
 - Action manuelle : aucune.
 
 ## 1.3.0 (mise à jour du 02/12/2026)

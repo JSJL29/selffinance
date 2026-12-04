@@ -231,7 +231,8 @@ Deno.serve(async (req) => {
 
   try { await syncFx(); log.fx = "ok"; } catch (e) { log.fx = String(e); }
 
-  let query = db.from("accounts").select("uid, bank, name, iban, currency, hidden, bank_sessions(valid_until)");
+  // Comptes masqués (dont ceux que la banque ne partage plus) : pas de synchro.
+  let query = db.from("accounts").select("uid, bank, name, iban, currency, hidden, bank_sessions(valid_until)").eq("hidden", false);
   if (only) query = query.in("uid", only);
   const { data: accounts, error } = await query;
   if (error) {

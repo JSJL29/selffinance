@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import type { CustomRow } from './categories';
 import { supabase } from './supabase';
 import { makeLogoLookup } from './logos';
@@ -305,11 +304,12 @@ export type ConnectResult =
   | { status: 'error'; message: string };
 
 /**
- * Connecte (ou reconnecte) une banque : ouvre la page de la banque dans l'app,
- * puis revient automatiquement une fois la connexion validée.
+ * Connecte (ou reconnecte) une banque : ouvre la page de la banque dans le navigateur du téléphone.
+ * Le résultat arrive par l'adresse de retour (selffinance://…) si le navigateur rouvre l'app, sinon il est
+ * relu sur le serveur dès qu'on revient dans l'app : l'app de la banque (Revolut…) renvoie souvent vers
+ * le navigateur, qui ne rouvre pas toujours l'app, et Android ne sait pas refermer un onglet intégré.
  */
 export async function connectBank(bank: string, country = 'FR'): Promise<ConnectResult> {
-  // Le retour de la banque vise l'app du téléphone (selffinance:// ou Expo Go).
   if (Platform.OS === 'web') {
     return { status: 'error', message: 'La connexion d’une banque se fait depuis l’app sur ton téléphone.' };
   }
@@ -319,13 +319,24 @@ export async function connectBank(bank: string, country = 'FR'): Promise<Connect
   });
   if (error) return { status: 'error', message: await functionError(error) };
 
-  const res = await WebBrowser.openAuthSessionAsync(data.url as string, returnTo);
-
-  // Le résultat vient de l'adresse de retour si elle a pu rouvrir l'app, sinon on le
-  // relit sur le serveur (navigateur fermé à la main après une erreur de redirection).
-  const q = res.type === 'success'
-    ? (Linking.parse(res.url).queryParams ?? {})
-    : await fetchConnectResult(data.state as string);
+  const q = await new Promise<Record<string, unknown>>((resolve) => {
+    let settled = false;
+    const done = (r: Record<string, unknown>) => {
+      if (settled) return;
+      settled = true;
+      urlSub.remove();
+      stateSub.remove();
+      resolve(r);
+    };
+    const urlSub = Linking.addEventListener('url', ({ url }) => {
+      if (url.startsWith(returnTo)) done(Linking.parse(url).queryParams ?? {});
+    });
+    // Retour dans l'app : connexion finie (ok / erreur) ou abandonnée (« pending » → annulé).
+    const stateSub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void fetchConnectResult(data.state as string).then(done);
+    });
+    Linking.openURL(data.url as string).catch((e) => done({ status: 'error', message: String(e) }));
+  });
   if (q.status === 'ok') {
     return { status: 'ok', accounts: Number(q.accounts ?? 0), newAccounts: Number(q.new ?? 0) };
   }

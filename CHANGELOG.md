@@ -7,7 +7,8 @@ Chaque version indique ce qu'il faut faire après le `git pull`. **« Action man
 
 - **Historique des placements** : un virement vers le cash d'un compte de placement (PEA, CTO…) compte comme un apport, plus comme une plus-value, dans « Face au S&P 500 » et la ligne « Investi ». Investi = titres au PRU + liquidités − gains encaissés (ventes, dividendes). Photos déjà prises rattrapées.
 - **Reconnexion d'une banque** : un compte du même IBAN que la banque ne partage plus (ex. sous-compte GBP Revolut) est masqué au lieu de rester en erreur ; repartagé plus tard, il réapparaît. La synchro ignore les comptes masqués.
-- **À faire** : `npx supabase db push` (migrations `snapshot_invested_cash`, `adopt_hide_unshared`), `npx supabase functions deploy sync --use-api`. APK : rien.
+- **Connexion d'une banque plus fluide** : la page de la banque s'ouvre dans le navigateur du téléphone (là où l'app Revolut renvoie) ; en revenant dans SelfFinance, le résultat s'affiche tout seul. Après une reconnexion, les comptes se synchronisent aussitôt.
+- **À faire** : `npx supabase db push` (migrations `snapshot_invested_cash`, `adopt_hide_unshared`), `npx supabase functions deploy sync bank --use-api`. APK : mise à jour automatique.
 - Action manuelle : aucune.
 
 ## 1.3.0 (mise à jour du 02/12/2026)

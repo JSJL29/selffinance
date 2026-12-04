@@ -206,18 +206,21 @@ async function callback(url: URL) {
     });
     if (error) throw new Error(error.message);
 
-    // Nouvelle banque : on récupère tout de suite son historique (hors budget, l'utilisateur est présent).
+    // Synchro tout de suite des comptes de la session (hors budget, l'utilisateur est présent) :
+    // reconnexion → données à jour ; nouvelle banque → 90 jours d'historique.
     const newUids = (fresh ?? []) as string[];
-    if (newUids.length) {
-      const { sync_secret } = await getConfig();
-      const job = fetch(`${SUPABASE_URL}/functions/v1/sync`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${sync_secret}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ only: newUids, days: 90, trigger: "connect" }),
-      }).catch((e) => console.error("synchro initiale", e));
-      // @ts-ignore EdgeRuntime est fourni par Supabase
-      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(job);
-    }
+    const { sync_secret } = await getConfig();
+    const job = fetch(`${SUPABASE_URL}/functions/v1/sync`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${sync_secret}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        only: accounts.map((a: { uid: string }) => a.uid),
+        days: newUids.length ? 90 : undefined,
+        trigger: "connect",
+      }),
+    }).catch((e) => console.error("synchro initiale", e));
+    // @ts-ignore EdgeRuntime est fourni par Supabase
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(job);
 
     return await back({ status: "ok", accounts: String(accounts.length), new: String(newUids.length) });
   } catch (e) {

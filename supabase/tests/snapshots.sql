@@ -41,5 +41,31 @@ begin
   end if;
 end $$;
 
+-- Placement : un virement vers le cash est un apport (investi suit la valeur), un dividende est un gain.
+insert into public.accounts (uid, bank, currency, balance) values ('test-snap-b', 'Test', 'EUR', 0);
+insert into public.manual_accounts (id, name, kind, envelope, currency, cash_balance, transfer_pattern, transfers_from)
+values ('00000000-0000-0000-0000-0000000003b1', 'PEA snap', 'investment', 'pea', 'EUR', 1000, 'PEA SNAP', '2026-01-10');
+
+do $$
+declare r record;
+begin
+  perform public.take_wealth_snapshot('2026-01-11');
+  select value_eur, invested_eur into r from public.wealth_snapshots where date = '2026-01-11' and manual_id = '00000000-0000-0000-0000-0000000003b1';
+  if r.value_eur is distinct from 1000 or r.invested_eur is distinct from 1000 then raise exception 'cash initial : %', row_to_json(r); end if;
+
+  insert into public.transactions (account_uid, booking_date, amount, currency, description, raw)
+  values ('test-snap-b', '2026-01-12', -300, 'EUR', 'VIR PEA SNAP', '{}');
+  perform public.take_wealth_snapshot('2026-01-12');
+  select value_eur, invested_eur into r from public.wealth_snapshots where date = '2026-01-12' and manual_id = '00000000-0000-0000-0000-0000000003b1';
+  if r.value_eur is distinct from 1300 or r.invested_eur is distinct from 1300 then raise exception 'virement compté en gain : %', row_to_json(r); end if;
+
+  insert into public.operations (account_id, kind, date, amount, tax_withheld, currency, cash_credit)
+  values ('00000000-0000-0000-0000-0000000003b1', 'dividend', '2026-01-13', 12, 2, 'EUR', 10);
+  update public.manual_accounts set cash_balance = cash_balance + 10 where id = '00000000-0000-0000-0000-0000000003b1';
+  perform public.take_wealth_snapshot('2026-01-13');
+  select value_eur, invested_eur into r from public.wealth_snapshots where date = '2026-01-13' and manual_id = '00000000-0000-0000-0000-0000000003b1';
+  if r.value_eur is distinct from 1310 or r.invested_eur is distinct from 1300 then raise exception 'dividende compté en apport : %', row_to_json(r); end if;
+end $$;
+
 select 'OK' as resultat;
 rollback;

@@ -3,6 +3,12 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.3.0 (mise à jour du 05/12/2026)
+
+- **Historique des placements** : un virement vers le cash d'un compte de placement (PEA, CTO…) compte comme un apport, plus comme une plus-value, dans « Face au S&P 500 » et la ligne « Investi ». Investi = titres au PRU + liquidités − gains encaissés (ventes, dividendes). Photos déjà prises rattrapées.
+- **À faire** : `npx supabase db push` (migration `snapshot_invested_cash`). APK : rien.
+- Action manuelle : aucune.
+
 ## 1.3.0 (mise à jour du 02/12/2026)
 
 - **Patrimoine : une seule courbe** avec des boutons « Total » / « Face au S&P 500 », et « Bourse seulement » pour retirer comptes bancaires et épargne (livrets) du total.

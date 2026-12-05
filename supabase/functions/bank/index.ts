@@ -83,9 +83,13 @@ async function requireAppUser(req: Request): Promise<string | Response> {
 // Retour vers l'app : schéma de l'app (build) ou Expo Go (dev) uniquement.
 const isAppUrl = (u: string) => /^(selffinance|exps?):\/\//i.test(u);
 
-function backToApp(returnTo: string, params: Record<string, string>) {
+function backToApp(returnTo: string, params: Record<string, string>, userAgent: string) {
   const url = returnTo + (returnTo.includes("?") ? "&" : "?") + new URLSearchParams(params).toString();
-  return new Response(null, { status: 302, headers: { Location: url } });
+  // Chrome Android bloque souvent une redirection vers selffinance:// sans geste de l'utilisateur ;
+  // un lien intent:// est mieux accepté et ouvre l'app directement.
+  const app = /android/i.test(userAgent) && url.startsWith("selffinance://");
+  const location = app ? `intent://${url.slice("selffinance://".length)}#Intent;scheme=selffinance;end` : url;
+  return new Response(null, { status: 302, headers: { Location: location } });
 }
 
 // ---------- Banques disponibles ----------
@@ -153,7 +157,7 @@ const ACCOUNT_TYPES: Record<string, string> = {
   CACC: "Compte courant", SVGS: "Épargne", CARD: "Carte", LOAN: "Prêt",
 };
 
-async function callback(url: URL) {
+async function callback(url: URL, userAgent: string) {
   const state = url.searchParams.get("state") ?? "";
   const code = url.searchParams.get("code");
   const ebError = url.searchParams.get("error");
@@ -169,7 +173,7 @@ async function callback(url: URL) {
   // Enregistre le résultat (relu par l'app) puis renvoie vers l'app.
   const back = async (p: Record<string, string>) => {
     await db.from("bank_auth_requests").update({ result: p }).eq("state", state);
-    return backToApp(request.return_to, { bank: request.bank, ...p });
+    return backToApp(request.return_to, { bank: request.bank, ...p }, userAgent);
   };
 
   if (ebError || !code) {
@@ -235,7 +239,7 @@ Deno.serve(async (req) => {
   const route = url.pathname.replace(/\/+$/, "").split("/").pop();
 
   try {
-    if (route === "callback" && req.method === "GET") return await callback(url);
+    if (route === "callback" && req.method === "GET") return await callback(url, req.headers.get("user-agent") ?? "");
 
     const user = await requireAppUser(req);
     if (user instanceof Response) return user;

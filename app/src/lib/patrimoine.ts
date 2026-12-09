@@ -166,6 +166,25 @@ export async function fetchPosition(id: string): Promise<PositionRow> {
   return nums<PositionRow>(data, POSITION_NUMS);
 }
 
+export type CtoPosition = PositionRow & { account_name: string };
+
+/**
+ * Positions des comptes CTO : les seules dont les ventes entrent dans le net imposable.
+ * Le nom du compte accompagne chaque position, `position_view` ne le porte pas.
+ */
+export async function fetchCtoPositions(): Promise<CtoPosition[]> {
+  const cto = (await fetchManualAccounts()).filter((a) => a.envelope === 'cto');
+  if (cto.length === 0) return [];
+  const { data, error } = await supabase.from('position_view').select('*')
+    .in('account_id', cto.map((a) => a.id)).order('instrument_name');
+  if (error) throw error;
+  const names = new Map(cto.map((a) => [a.id, a.name]));
+  return (data ?? []).map((r) => ({
+    ...nums<PositionRow>(r, POSITION_NUMS),
+    account_name: names.get(String(r.account_id)) ?? '',
+  }));
+}
+
 /** Position déjà détenue sur ce titre dans ce compte, s'il y en a une. */
 export async function findPosition(accountId: string, instrumentId: string) {
   const { data, error } = await supabase.from('positions').select('id, quantity, avg_cost, cost_currency')

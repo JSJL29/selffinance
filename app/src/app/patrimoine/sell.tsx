@@ -13,16 +13,18 @@ import { BackLink, Field, PrimaryButton, currencySymbol } from '@/components/for
 
 /** Vente de tout ou partie d'une position manuelle. */
 export default function Sell() {
-  const { positionId } = useLocalSearchParams<{ positionId: string }>();
+  const { positionId, quantity } = useLocalSearchParams<{ positionId: string; quantity?: string }>();
   const pos = useLoad(() => fetchPosition(positionId), [positionId]);
   if (pos.error) return <ErrorBox message={pos.error} onRetry={pos.reload} />;
   if (!pos.data) return <Loading />;
-  return <SellForm key={pos.data.id} p={pos.data} />;
+  return <SellForm key={pos.data.id} p={pos.data} quantity={quantity} />;
 }
 
-function SellForm({ p }: { p: PositionRow }) {
+function SellForm({ p, quantity }: { p: PositionRow; quantity?: string }) {
   const t = useTheme();
-  const [qty, setQty] = useState(String(p.quantity).replace('.', ','));
+  // Quantité préremplie par le bilan fiscal (objectif 0) : souvent partielle, au centième de titre.
+  const asked = typeof quantity === 'string' && Number(quantity) > 0 ? Number(quantity) : null;
+  const [qty, setQty] = useState(String(asked != null && asked <= p.quantity ? asked : p.quantity).replace('.', ','));
   const [price, setPrice] = useState(p.last_price != null && p.instrument_currency === p.cost_currency
     ? String(p.last_price).replace('.', ',') : '');
   const [fees, setFees] = useState('0');

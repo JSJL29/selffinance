@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { useLoad } from '@/lib/data';
 import {
-  fetchOperationYears, fetchRealizedByAccount, fetchTaxSettings, fetchTaxSummary, saveTaxSettings,
+  type CtoPosition, type TaxSummary, fetchCtoPositions, fetchOperationYears, fetchRealizedByAccount,
+  fetchTaxSettings, fetchTaxSummary, saveTaxSettings,
 } from '@/lib/patrimoine';
+import { planOffset } from '@/lib/offset';
 import { money, parseAmount } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import { showAlert } from '@/lib/dialog';
@@ -20,11 +23,12 @@ export default function Tax() {
   const [year, setYear] = useState(new Date().getFullYear());
   const summary = useLoad(() => fetchTaxSummary(year), [year], `tax:${year}`);
   const accounts = useLoad(() => fetchRealizedByAccount(year), [year], `taxAccounts:${year}`);
+  const positions = useLoad(fetchCtoPositions, [], 'ctoPositions');
 
   const s = summary.data;
   const cto = (accounts.data ?? []).filter((a) => a.envelope === 'cto');
   const pea = (accounts.data ?? []).filter((a) => PEA.includes(a.envelope));
-  const reload = async () => { await Promise.all([summary.reload(), accounts.reload()]); };
+  const reload = async () => { await Promise.all([summary.reload(), accounts.reload(), positions.reload()]); };
 
   return (
     <SafeAreaView edges={['top']} style={[st.flex, { backgroundColor: t.bg }]}>
@@ -38,6 +42,11 @@ export default function Tax() {
         {summary.error && <ErrorBox message={summary.error} onRetry={summary.reload} />}
         {!s ? (summary.error ? null : <Loading />) : (
           <>
+            {/* Piloter l'objectif n'a de sens que sur l'année en cours : une vente aujourd'hui
+                ne change rien au bilan d'une année passée. */}
+            {year === new Date().getFullYear()
+              && <Objective summary={s} positions={positions.data} error={positions.error} />}
+
             <Card title="CTO · imposable">
               {cto.length === 0 && <Line label="Aucune vente sur un CTO" value="" />}
               {cto.map((a) => <Line key={a.account_id} label={a.account_name} value={signed(a.realized_eur)} tone={a.realized_eur} />)}
@@ -82,6 +91,79 @@ export default function Tax() {
 }
 
 const signed = (n: number) => money(n, 'EUR', { sign: true });
+
+/**
+ * Écart à l'objectif « 0 € de plus-value imposable » et les ventes en moins-value qui l'annulent.
+ * Chaque ligne proposée ouvre la vente préremplie : on simule, on ne vend pas d'ici.
+ */
+function Objective({ summary, positions, error }: {
+  summary: TaxSummary; positions: CtoPosition[] | null; error: string | null;
+}) {
+  const t = useTheme();
+  const remaining = summary.taxable;
+  const plan = positions ? planOffset(summary.cto_net, summary.carried_losses, positions) : null;
+  return (
+    <Card title="Objectif 0 · plus-value imposable">
+      <Line label="Net réalisé" value={signed(summary.cto_net)} tone={summary.cto_net} />
+      {summary.carried_losses > 0 && (
+        <Line label="Moins-values reportées" value={signed(-summary.carried_losses)} />
+      )}
+      <Line label="Reste à effacer" value={money(remaining)} strong tone={remaining > 0 ? -1 : 0} />
+      {remaining > 0 && (
+        <Line label="Impôt évité (estimation)" value={money(remaining * summary.pfu_rate)} muted />
+      )}
+
+      {remaining === 0 ? (
+        <Text style={[st.note, { color: t.muted }]}>
+          Rien à effacer : le net est nul ou négatif, ou déjà couvert par les moins-values reportées.
+        </Text>
+      ) : error ? (
+        <Text style={[st.note, { color: t.danger }]}>{error}</Text>
+      ) : !plan ? <Loading compact /> : plan.picks.length === 0 ? (
+        <Text style={[st.note, { color: t.muted }]}>
+          Aucune position CTO en moins-value latente : rien à vendre pour effacer ce net.
+        </Text>
+      ) : (
+        <>
+          <Text style={[st.note, { color: t.muted }]}>
+            Vendre ces lignes en moins-value annule le net imposable. Tu peux racheter aussitôt : la
+            moins-value reste acquise, le prix de revient repart au cours du jour.
+          </Text>
+          {plan.picks.map((pick) => (
+            <Pressable key={pick.position.id} accessibilityRole="button"
+              onPress={() => router.push({
+                pathname: '/patrimoine/sell',
+                params: { positionId: pick.position.id, quantity: String(pick.quantity) },
+              })}
+              style={[st.pick, { borderColor: t.border }]}>
+              <View style={st.pickText}>
+                <Text style={[st.lineLabel, { color: t.text }]} numberOfLines={1}>
+                  {pick.position.instrument_name}
+                </Text>
+                <Text style={[st.note, { color: t.muted }]}>
+                  {pick.position.account_name} · vendre {String(pick.quantity).replace('.', ',')} titre(s)
+                </Text>
+              </View>
+              <Text style={[st.lineValue, { color: t.danger, fontWeight: '600' }]}>
+                {signed(-pick.loss_eur)}
+              </Text>
+            </Pressable>
+          ))}
+          {plan.pending > 0 && (
+            <Text style={[st.note, { color: t.danger }]}>
+              Il manque {money(plan.pending)} de moins-value latente sur tes CTO pour atteindre 0.
+            </Text>
+          )}
+        </>
+      )}
+
+      <Text style={[st.note, { color: t.muted }]}>
+        Objectif = plus-value, pas impôt : les dividendes restent imposés. Une moins-value PEA ne
+        compense rien au CTO.
+      </Text>
+    </Card>
+  );
+}
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   const t = useTheme();
@@ -158,5 +240,10 @@ const st = StyleSheet.create({
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   lineLabel: { fontSize: 14, flexShrink: 1 },
   lineValue: { fontSize: 14, fontVariant: ['tabular-nums'] },
+  pick: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  pickText: { flex: 1, gap: 2 },
   note: { fontSize: 12, lineHeight: 17 },
 });

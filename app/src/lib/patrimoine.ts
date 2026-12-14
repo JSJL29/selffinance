@@ -279,7 +279,7 @@ export async function fetchAnalysisInputs(positionId: string) {
   const q = `quotes/analysis?symbol=${encodeURIComponent(symbol)}${lev.underlying ? `&underlying=${encodeURIComponent(lev.underlying)}` : ''}`;
   const { data, error: e3 } = await supabase.functions.invoke(q, { method: 'GET' });
   if (e3) throw new Error(await functionError(e3));
-  const holding: Holding = { held: p.quantity !== 0, weight: total > 0 ? mine / total : null, leveraged: lev.leveraged };
+  const holding: Holding = { held: p.quantity !== 0, weight: total > 0 ? mine / total : null, leveraged: lev.leveraged, value: mine, pocket: total };
   return { position: p, data: data as AnalysisData, holding };
 }
 

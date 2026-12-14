@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chartState, compactEuro, linePath, nearestIndex, niceTicks, scale, tickLabel, variation, yDomain } from '../src/lib/chart.ts';
+import { chartState, compactEuro, linePath, nearestIndex, niceTicks, runs, scale, smoothArea, smoothPath, tickLabel, variation, yDomain } from '../src/lib/chart.ts';
 
 test('chartState : erreur et chargement ne sont pas confondus avec « pas encore de données »', () => {
   const two = [{ date: '2026-11-12', value: 1, doubtful: false }, { date: '2026-11-13', value: 2, doubtful: false }];
@@ -82,4 +82,33 @@ test('variation : du premier au dernier point connu', () => {
   assert.equal(v.from, '2026-11-13');
   assert.equal(variation([p('2026-11-13', 10)]), null, 'un seul point : pas de variation');
   assert.equal(variation([p('2026-11-13', 0), p('2026-11-14', 5)])?.pct, null, 'départ à 0 : pas de pourcentage');
+});
+
+test('runs : un trou coupe la courbe, les points isolés restent', () => {
+  assert.deepEqual(runs([]), []);
+  assert.deepEqual(runs([{ x: 0, y: null }]), []);
+  assert.deepEqual(
+    runs([{ x: 0, y: 1 }, { x: 1, y: 2 }, { x: 2, y: null }, { x: 3, y: 4 }]),
+    [[{ x: 0, y: 1 }, { x: 1, y: 2 }], [{ x: 3, y: 4 }]],
+  );
+});
+
+test('smoothPath : lissé, sans NaN, trous préservés', () => {
+  assert.equal(smoothPath([]), '');
+  const line = smoothPath([{ x: 0, y: 10 }, { x: 10, y: 20 }, { x: 20, y: 15 }]);
+  assert.ok(line.startsWith('M0 10'), line);
+  assert.equal(line.match(/C/g)?.length, 2, line);
+  assert.ok(!line.includes('NaN'));
+  const holes = smoothPath([{ x: 0, y: 1 }, { x: 10, y: 2 }, { x: 20, y: null }, { x: 30, y: 4 }, { x: 40, y: 5 }]);
+  assert.equal(holes.match(/M/g)?.length, 2, 'deux morceaux séparés');
+  // Un point seul ne produit pas de courbe dégénérée.
+  assert.ok(!smoothPath([{ x: 5, y: 5 }]).includes('C'));
+});
+
+test('smoothArea : referme chaque morceau sur la ligne de base', () => {
+  const a = smoothArea([{ x: 0, y: 10 }, { x: 10, y: 5 }, { x: 20, y: null }, { x: 30, y: 4 }, { x: 40, y: 6 }], 100);
+  assert.equal(a.match(/Z/g)?.length, 2, a);
+  assert.ok(a.includes('L10 100'), a);
+  assert.equal(smoothArea([{ x: 0, y: 10 }, { x: 10, y: 5 }, { x: 20, y: null }, { x: 30, y: 4 }], 100).match(/Z/g)?.length, 1, 'un point isolé ne fait pas de surface');
+  assert.equal(smoothArea([{ x: 0, y: 1 }], 0), '', 'un point isolé ne fait pas de surface');
 });

@@ -18,19 +18,22 @@ export type AnalysisData = {
   summary: Json | null;
   summaryError: string | null;
 };
-/** weight : part de la ligne dans la poche actions (0-1), null si inconnue. */
-export type Holding = { held: boolean; weight: number | null; leveraged: boolean };
+/** weight : part de la ligne dans la poche actions (0-1), null si inconnue. value/pocket en € pour chiffrer le plan. */
+export type Holding = { held: boolean; weight: number | null; leveraged: boolean; value?: number | null; pocket?: number | null };
 
 export type Signal = { label: string; value: string; points: number | null };
 export type BlockKey = 'V' | 'Q' | 'M' | 'A' | 'RK' | 'T';
 export type Block = { key: BlockKey; label: string; points: number | null; min: number; max: number; signals: Signal[]; note?: string };
 export type Verdict = -2 | -1 | 0 | 1 | 2;
 export type Action = 'Acheter' | 'Renforcer' | 'Garder' | 'Alléger' | 'Vendre' | 'À surveiller' | 'Éviter' | 'Aucune action';
+/** Plan chiffré : poids visé dans la poche actions, montant à acheter (+) / vendre (−) en €, et d'où vient le signal. */
+export type Plan = { target: number | null; delta: number | null; why: string };
 export type Analysis = {
   grid: 'stock' | 'etf' | 'leveraged';
   score: number | null;
   verdict: Verdict;
   action: Action;
+  plan: Plan;
   blocks: Block[];
   flags: string[]; // drapeaux rouges
   caps: string[]; // plafonds appliqués
@@ -541,17 +544,110 @@ function expectations(d: AnalysisData, price: number, notes: string[]): Block {
 }
 
 // ---------- Assemblage ----------
-const MATRIX: Record<Verdict, [Action, Action, Action, Action]> = {
-  2: ['Acheter', 'Renforcer', 'Garder', 'Alléger'],
-  1: ['À surveiller', 'Renforcer', 'Garder', 'Alléger'],
-  0: ['Aucune action', 'Garder', 'Garder', 'Alléger'],
-  [-1]: ['Éviter', 'Alléger', 'Alléger', 'Alléger'],
-  [-2]: ['Éviter', 'Vendre', 'Vendre', 'Vendre'],
-};
-/** Action selon la détention et le poids de la ligne (5 % et 10 % de la poche actions : réglages, pas des constantes prouvées). */
-export function actionFor(v: Verdict, h: Holding): Action {
-  const col = !h.held ? 0 : h.weight == null || h.weight < 0.05 ? 1 : h.weight < 0.1 ? 2 : 3;
-  return MATRIX[v][col];
+// Plafond de concentration d'une ligne : règle 5/10/40 des OPCVM (directive 2009/65/CE, art. 52), réglage modifiable.
+export const CAP_WEIGHT = 0.1;
+const CAP_ETF = 0.2; // un ETF diversifié peut concentrer plus qu'une action isolée
+const CAP_LEVERAGED = 0.1;
+// Poids visé selon le verdict (calibrage). Un verdict neutre ne vise rien : on conserve la ligne telle quelle.
+const BASE_TARGET: Record<Verdict, number | null> = { 2: 0.08, 1: 0.05, 0: null, [-1]: 0, [-2]: 0 };
+const BASE_TARGET_ETF: Record<Verdict, number | null> = { 2: 0.1, 1: 0.1, 0: null, [-1]: 0, [-2]: 0 };
+// Dimensionnement ajusté du risque : poids ∝ 1/σ (σ de référence 20 %/an, borné ×0,5 à ×1,5).
+const SIGMA_REF = 0.2;
+
+/** Poids visé dans la poche actions pour un verdict, ajusté de la volatilité et plafonné. */
+export function targetWeight(v: Verdict, vol: number | null, opts: { flags?: number; cap?: number; base?: Record<Verdict, number | null> } = {}): number | null {
+  const base = (opts.base ?? BASE_TARGET)[v];
+  if (base == null) return null;
+  const cap = opts.cap ?? CAP_WEIGHT;
+  let t = base;
+  if (vol != null && vol > 0) t *= clamp(SIGMA_REF / vol, 0.5, 1.5);
+  t = Math.min(t, cap);
+  const flags = opts.flags ?? 0;
+  if (flags >= 2) return 0;
+  if (flags === 1) t = Math.min(t, Math.min(cap, 0.05));
+  return t;
+}
+
+export type ActionOpts = { vol?: number | null; flags?: number; cap?: number; openAt?: Verdict; base?: Record<Verdict, number | null> };
+/**
+ * Action selon le verdict, la détention et le poids de la ligne. Au lieu d'un tableau à seuils fixes (5 %/10 %),
+ * on compare le poids actuel au poids visé (targetWeight) : on agit seulement au-delà d'une zone morte, pour ne
+ * pas acheter/vendre en boucle à coups de frais. Ouvrir une ligne demande un verdict plus fort (openAt) que
+ * renforcer une ligne existante, ce qui limite la rotation.
+ */
+export function actionFor(v: Verdict, h: Holding, opts: ActionOpts = {}): Action {
+  const cap = opts.cap ?? (h.leveraged ? CAP_LEVERAGED : CAP_WEIGHT);
+  if (h.leveraged) {
+    // Par choix de conception, l'app ne propose jamais d'ouvrir une position à levier.
+    if (!h.held) return 'Aucune action';
+    if (v === -2) return 'Vendre';
+    if (v === -1) return 'Alléger';
+    const w = h.weight ?? 0;
+    if (w > cap * 1.5) return 'Alléger'; // ramenée à sa cible dès qu'elle la dépasse de 50 %
+    if (v === 1 && w < 0.08) return 'Renforcer';
+    return 'Garder';
+  }
+  const openAt = opts.openAt ?? 2;
+  if (!h.held) {
+    if (v >= openAt) return 'Acheter';
+    if (v > 0) return 'À surveiller';
+    if (v === 0) return 'Aucune action';
+    return 'Éviter';
+  }
+  if (v === -2) return 'Vendre';
+  const w = h.weight;
+  if (w != null && w > cap) return 'Alléger'; // concentration, quel que soit le verdict
+  const target = targetWeight(v, opts.vol ?? null, { flags: opts.flags ?? 0, cap, base: opts.base });
+  if (target == null) return 'Garder'; // neutre : on conserve
+  if (w == null) return v > 0 ? 'Renforcer' : 'Alléger';
+  if (v < 0) return w > target ? 'Alléger' : 'Garder';
+  const dz = Math.max(0.01, 0.15 * target); // zone morte anti aller-retour
+  if (w < target - dz) return 'Renforcer';
+  if (w > target + dz) return 'Alléger';
+  return 'Garder';
+}
+
+const fmtPts = (n: number | null) => (n == null ? '—' : n > 0 ? `+${n}` : String(n));
+
+/** « Pourquoi » : le signal dominant (pilier le plus fort/faible), les drapeaux et la cible visée. */
+export function whyFor(action: Action, v: Verdict, score: number | null, blocks: Block[], flags: string[], caps: string[], target: number | null, w: number | null): string {
+  const scored = blocks.filter((b) => b.points != null);
+  const worst = scored.length ? scored.reduce((a, b) => (b.points! < a.points! ? b : a)) : null;
+  const best = scored.length ? scored.reduce((a, b) => (b.points! > a.points! ? b : a)) : null;
+  const vTxt = `verdict ${VERDICT_LABEL[v].toLowerCase()}${score != null ? ` (score ${score > 0 ? '+' : ''}${score})` : ''}`;
+  const tgt = target != null ? `cible ${Math.round(target * 100)} % de la poche` : null;
+  const wTxt = w != null ? `ligne à ${Math.round(w * 100)} %` : null;
+  const parts: (string | null)[] = [vTxt];
+  if (flags.length) parts.push(`${flags.length} drapeau${flags.length > 1 ? 'x rouges' : ' rouge'}`);
+  if (caps.length) parts.push(caps[0]);
+  switch (action) {
+    case 'Acheter':
+      return [...parts, best ? `${best.label.toLowerCase()} ${fmtPts(best.points)}` : null, tgt].filter(Boolean).join(' · ') + '.';
+    case 'Renforcer':
+      return [...parts, wTxt, tgt, best ? `${best.label.toLowerCase()} ${fmtPts(best.points)}` : null].filter(Boolean).join(' · ') + '.';
+    case 'Garder':
+      return (wTxt && tgt ? `${wTxt}, proche de la ${tgt}` : `${vTxt} : on conserve la ligne telle quelle`).trim() + '.';
+    case 'Alléger':
+      if (w != null && w > CAP_WEIGHT && target != null && w > target) return `${wTxt} : au-dessus du plafond de ${Math.round(CAP_WEIGHT * 100)} %${tgt ? `, ${tgt}` : ''}.`;
+      return [...parts, worst ? `${worst.label.toLowerCase()} ${fmtPts(worst.points)}` : null, tgt].filter(Boolean).join(' · ') + '.';
+    case 'Vendre':
+      return [...parts, worst ? `${worst.label.toLowerCase()} ${fmtPts(worst.points)}` : null].filter(Boolean).join(' · ') + '.';
+    default:
+      return [...parts, action === 'Éviter' && worst ? `${worst.label.toLowerCase()} ${fmtPts(worst.points)}` : null].filter(Boolean).join(' · ') + '.';
+  }
+}
+
+/** Plan chiffré : delta en € = (cible − poids actuel) × valeur de la poche actions. */
+export function planFor(action: Action, v: Verdict, score: number | null, blocks: Block[], flags: string[], caps: string[], h: Holding, target: number | null): Plan {
+  const pocket = h.pocket ?? null;
+  const w = h.weight ?? null;
+  let delta: number | null = null;
+  if (pocket != null && pocket > 0) {
+    if (action === 'Vendre') delta = -(h.value ?? (w != null ? w * pocket : 0));
+    else if (!h.held) delta = target != null ? target * pocket : null; // ouverture de ligne : la cible en €
+    else if (target != null && w != null) delta = (target - w) * pocket;
+  }
+  return { target, delta, why: whyFor(action, v, score, blocks, flags, caps, target, w) };
 }
 
 export function verdictOf(score: number): Verdict {
@@ -576,7 +672,8 @@ function analyseStock(d: AnalysisData, h: Holding): Analysis {
   const blocks = [V, Q, M, A, RK];
   if (!d.summary && d.summaryError) notes.push('Données analystes indisponibles (Yahoo) : attentes à 0.');
   if (known.length < 2) {
-    return { grid: 'stock', score: null, verdict: 0, action: actionFor(0, h), blocks, flags, caps,
+    const action = actionFor(0, h);
+    return { grid: 'stock', score: null, verdict: 0, action, plan: planFor(action, 0, null, blocks, flags, [], h, null), blocks, flags, caps,
       notes: [...notes, 'Données insuffisantes : neutre par défaut.'], sector: sector.name };
   }
   const core = known.length === 3 ? sum(known) : Math.trunc(sum(known) * 1.5);
@@ -597,7 +694,11 @@ function analyseStock(d: AnalysisData, h: Holding): Analysis {
   if (flags.length === 1) capTo(0, 'Un drapeau rouge.');
   if (flags.length >= 2) capTo(-1, 'Plusieurs drapeaux rouges.');
   v = Math.min(v, cap) as Verdict;
-  return { grid: 'stock', score, verdict: v, action: actionFor(v, h), blocks, flags, caps, notes, sector: sector.name };
+  const vol = annVol(d.prices.c, 252);
+  const target = targetWeight(v, vol, { flags: flags.length });
+  const action = actionFor(v, h, { vol, flags: flags.length });
+  return { grid: 'stock', score, verdict: v, action, plan: planFor(action, v, score, blocks, flags, caps, h, target),
+    blocks, flags, caps, notes, sector: sector.name };
 }
 
 // shortcut: taux court fixe par devise (fin 2026), à mettre à jour si les taux bougent beaucoup.
@@ -608,7 +709,8 @@ function analyseEtf(d: AnalysisData, h: Holding): Analysis {
   const block: Block = { key: 'T', label: 'Tendance', points: null, min: -2, max: 2, signals: [] };
   const RK = risk(d);
   if (c.length < 253) {
-    return { grid: 'etf', score: null, verdict: 0, action: h.held ? 'Garder' : 'Aucune action',
+    const action: Action = h.held ? 'Garder' : 'Aucune action';
+    return { grid: 'etf', score: null, verdict: 0, action, plan: planFor(action, 0, null, [block, RK], [], [], h, null),
       blocks: [{ ...block, note: 'Moins d’un an de cours.' }, RK], flags: [], caps: [], notes: [], sector: null };
   }
   const tr = c[c.length - 1] / sma(c, 200)! - 1;
@@ -617,11 +719,24 @@ function analyseEtf(d: AnalysisData, h: Holding): Analysis {
   const r12 = c[c.length - 1] / c[c.length - 253] - 1 - (SHORT_RATE[d.currency] ?? 0.03);
   const p2 = r12 > 0 ? 1 : -1;
   block.signals.push({ label: 'Performance 12 mois au-delà du taux court', value: fmtPct(r12), points: p2 });
-  block.points = p1 + p2;
+  let m = p1 + p2;
+  // Momentum relatif 12-1 mois contre l'indice mondial : un ETF sectoriel/pays qui sous-performe le monde est pénalisé.
+  const [s, b] = align(d.prices, d.bench.prices);
+  if (s.length >= 274) {
+    const mom = (x: number[]) => x[x.length - 22] / x[x.length - 253] - 1;
+    const rr = (1 + mom(s)) / (1 + mom(b)) - 1;
+    const p3 = rr >= 0.05 ? 1 : rr <= -0.05 ? -1 : 0;
+    block.signals.push({ label: `Momentum 12-1 mois vs ${d.bench.symbol}`, value: fmtPct(rr), points: p3 });
+    m += p3;
+  }
+  block.points = clamp(m, -2, 2);
   const score = block.points + (RK.points ?? 0);
   const v: Verdict = score >= 2 ? 1 : score <= -2 ? -1 : 0;
-  const action: Action = v === 1 ? (h.held ? 'Renforcer' : 'Acheter') : v === -1 ? (h.held ? 'Alléger' : 'Éviter') : h.held ? 'Garder' : 'Aucune action';
-  return { grid: 'etf', score, verdict: v, action, blocks: [block, RK], flags: [], caps: [],
+  const vol = annVol(c, 252);
+  const target = targetWeight(v, vol, { cap: CAP_ETF, base: BASE_TARGET_ETF });
+  const action = actionFor(v, h, { vol, cap: CAP_ETF, openAt: 1, base: BASE_TARGET_ETF });
+  return { grid: 'etf', score, verdict: v, action, plan: planFor(action, v, score, [block, RK], [], [], h, target),
+    blocks: [block, RK], flags: [], caps: [],
     notes: ['ETF ou fonds : noté sur la tendance et le risque seulement, jamais « Vendre » automatique.'], sector: null };
 }
 
@@ -639,8 +754,11 @@ function analyseLeveraged(d: AnalysisData, h: Holding): Analysis {
   block.signals.push({ label: 'Volatilité de l’indice sur 3 mois', value: `${fmtNum(sig * 100, 0)} %`, points: null });
   block.signals.push({ label: 'Érosion du levier ×2 estimée (σ² sur un an, hors frais)', value: `${fmtPct(-(sig1y ** 2), 1)}/an`, points: null });
   const v: Verdict = tr < -0.02 && sig > 0.35 ? -2 : tr < -0.02 || sig > 0.3 ? -1 : tr > 0.02 && sig < 0.25 ? 1 : 0;
-  const action: Action = !h.held ? 'Aucune action' : v === -2 ? 'Vendre' : v === -1 ? 'Alléger' : 'Garder';
-  return { grid: 'leveraged', score: null, verdict: v, action, blocks: [block], flags: [], caps: [],
+  const base: Record<Verdict, number | null> = { 2: 0.08, 1: 0.08, 0: null, [-1]: 0, [-2]: 0 };
+  const target = targetWeight(v, null, { cap: CAP_LEVERAGED, base });
+  const action = actionFor(v, h, { cap: CAP_LEVERAGED, base });
+  return { grid: 'leveraged', score: null, verdict: v, action, plan: planFor(action, v, null, [block], [], [], h, target),
+    blocks: [block], flags: [], caps: [],
     notes: ['Levier quotidien : perd environ σ² par an en marché heurté. L’app ne propose jamais d’ouvrir une position à levier.'],
     sector: null };
 }

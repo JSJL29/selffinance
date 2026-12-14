@@ -1,9 +1,9 @@
 // Classer une opération en virement interne (vers un compte manuel : Livret A, PEA…, ou entre ses banques) : feuille en bas de l'écran.
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Text, View } from 'react-native';
 import { type Tx, txTitle } from '@/lib/data';
 import { money } from '@/lib/format';
-import { useTheme } from '@/lib/theme';
+import { TEXT, useTheme } from '@/lib/theme';
+import { Sheet, SheetRow } from '@/components/surface';
 
 type Props = {
   tx: Tx | null;
@@ -18,49 +18,26 @@ type Props = {
 export function TransferPicker({ tx, accounts, current, onPick, onClose }: Props) {
   const t = useTheme();
   return (
-    <Modal visible={!!tx} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Fermer" />
-      <View style={[s.sheet, { backgroundColor: t.card, borderColor: t.border }]}>
-        {tx && (
-          <View style={s.headBox}>
-            <Text style={[s.head, { color: t.text }]} numberOfLines={1}>
-              Virement interne · {txTitle(tx)} · {money(tx.amount, tx.currency, { sign: true })}
-            </Text>
-            <Text style={[s.memo, { color: t.muted }]}>
-              {tx.rule_key ? 'Mémorisé pour les opérations comme celle-ci' : 'Libellé trop générique : cette opération seulement'}
-            </Text>
+    <Sheet visible={!!tx} onClose={onClose} title="Virement interne" maxHeight="76%">
+      {tx && (
+        <View style={{ paddingHorizontal: 20, paddingBottom: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+            <Text style={[TEXT.bodyMedium, { color: t.text, flex: 1 }]} numberOfLines={1}>{txTitle(tx)}</Text>
+            <Text style={[TEXT.amount, { color: t.text }]}>{money(tx.amount, tx.currency, { sign: true })}</Text>
           </View>
-        )}
-        <ScrollView>
-          {current !== undefined && <Row label="Retirer (opération normale)" on={false} icon="refresh" onPress={() => onPick(undefined)} />}
-          <Row label="Entre mes banques (SG → Fortuneo…)" on={current === null} icon="swap-horizontal" onPress={() => onPick(null)} />
-          {accounts.map((a) => (
-            <Row key={a.id} label={a.name} on={current === a.id} icon="wallet-outline" onPress={() => onPick(a.id)} />
-          ))}
-        </ScrollView>
-      </View>
-    </Modal>
+          <Text style={[TEXT.small, { color: t.faint, marginTop: 2 }]}>
+            {tx.rule_key ? 'Ce choix sera mémorisé pour les opérations semblables' : 'Libellé trop générique : cette opération seulement'}
+          </Text>
+        </View>
+      )}
+      <View style={{ height: 0.5, backgroundColor: t.hairline, marginVertical: 6 }} />
+      {current !== undefined && (
+        <SheetRow label="Retirer le classement" sub="Revenir à une opération normale" icon="refresh" onPress={() => onPick(undefined)} />
+      )}
+      <SheetRow label="Entre mes banques" sub="SG → Fortuneo, Revolut → BNP…" icon="swap-horizontal" on={current === null} onPress={() => onPick(null)} />
+      {accounts.map((a) => (
+        <SheetRow key={a.id} label={a.name} icon="wallet-outline" on={current === a.id} onPress={() => onPick(a.id)} />
+      ))}
+    </Sheet>
   );
 }
-
-function Row({ label, on, icon, onPress }: { label: string; on: boolean; icon: 'refresh' | 'swap-horizontal' | 'wallet-outline'; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} style={[s.row, { borderColor: t.border }]}>
-      <Ionicons name={icon} size={16} color={t.muted} />
-      <Text style={[s.label, { color: t.text }, on && s.bold]}>{label}</Text>
-      {on && <Ionicons name="checkmark" size={18} color={t.primary} />}
-    </Pressable>
-  );
-}
-
-const s = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { maxHeight: '70%', borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, paddingBottom: 24 },
-  headBox: { padding: 16, gap: 4 },
-  head: { fontSize: 15, fontWeight: '700' },
-  memo: { fontSize: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13, borderTopWidth: StyleSheet.hairlineWidth },
-  label: { flex: 1, fontSize: 15 },
-  bold: { fontWeight: '700' },
-});

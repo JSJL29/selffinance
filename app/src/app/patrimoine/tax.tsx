@@ -9,7 +9,7 @@ import {
 } from '@/lib/patrimoine';
 import { planOffset } from '@/lib/offset';
 import { money, parseAmount } from '@/lib/format';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { showAlert } from '@/lib/dialog';
 import { Chip, ErrorBox, Loading } from '@/components/ui';
 import { BackLink, Field, PrimaryButton } from '@/components/form';
@@ -233,9 +233,9 @@ function Settings({ year, onSaved }: { year: number; onSaved: () => Promise<void
 const st = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 12 },
-  title: { fontSize: 28, fontWeight: '700' },
+  title: { fontFamily: FONT.serif, fontSize: 32, lineHeight: 36 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 6 },
+  card: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 6 },
   cardTitle: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, marginBottom: 4 },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   lineLabel: { fontSize: 14, flexShrink: 1 },

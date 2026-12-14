@@ -5,7 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useLoad } from '@/lib/data';
 import { fetchAnalysisInputs } from '@/lib/patrimoine';
 import { type Block, type Verdict, VERDICT_LABEL, analyse, perfVsIndex } from '@/lib/analysis';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { money, pct } from '@/lib/format';
 import { ErrorBox, Loading } from '@/components/ui';
 import { BackLink } from '@/components/form';
@@ -43,6 +43,13 @@ export default function Analysis() {
           <Text style={[s.small, { color: t.text }]}>
             {VERDICT_LABEL[result.verdict]}{result.score != null ? ` · score ${result.score > 0 ? '+' : ''}${result.score}` : ''}
           </Text>
+          {result.plan.target != null && (
+            <Text style={[s.small, { color: t.text, fontWeight: '600' }]}>
+              Cible : {pct(result.plan.target).replace('+', '')} de la poche actions
+              {result.plan.delta != null && ` · ${result.plan.delta >= 0 ? 'à acheter' : 'à vendre'} ${money(Math.abs(result.plan.delta))}`}
+            </Text>
+          )}
+          <Text style={[s.small, { color: t.muted }]}>Pourquoi : {result.plan.why}</Text>
           {result.caps.map((c) => <Text key={c} style={[s.small, { color: t.muted }]}>Plafond : {c}</Text>)}
           {result.flags.map((f) => <Text key={f} style={[s.small, { color: t.danger }]}>⚠ {f}</Text>)}
         </View>
@@ -106,10 +113,10 @@ function BlockCard({ b }: { b: Block }) {
 const s = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 10 },
-  title: { fontSize: 24, fontWeight: '700', marginTop: 8 },
+  title: { fontFamily: FONT.serif, fontSize: 30, lineHeight: 34, marginTop: 12 },
   small: { fontSize: 13 },
-  card: { padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
-  action: { fontSize: 28, fontWeight: '700' },
+  card: { padding: 16, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
+  action: { fontFamily: FONT.serif, fontSize: 38, lineHeight: 40 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   blockTitle: { fontSize: 15, fontWeight: '600' },
   blockPts: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },

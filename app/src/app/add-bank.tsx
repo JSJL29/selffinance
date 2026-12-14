@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Aspsp, fetchAccounts, fetchAspsps, useLoad } from '@/lib/data';
-import { useTheme } from '@/lib/theme';
+import { RADIUS, TEXT, useTheme } from '@/lib/theme';
 import { ErrorBox, Loading } from '@/components/ui';
 import { useConnectBank } from '@/components/connect';
+import { Press, Reveal } from '@/components/motion';
+import { Title, TopBar } from '@/components/page';
 import { showAlert } from '@/lib/dialog';
-import { goBack } from '@/lib/nav';
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -33,50 +34,63 @@ export default function AddBank() {
       `Tu vas te connecter sur le site de ta banque puis valider dans son app. L'accès est valable ${Math.min(a.max_days, 180)} jours.`,
       [
         { text: 'Annuler', style: 'cancel' },
-        {
-          text: 'Continuer',
-          // Le résultat s'affiche sur l'écran /bank-connected (voir useConnectBank).
-          onPress: () => { connect(a.name); },
-        },
+        { text: 'Continuer', onPress: () => { connect(a.name); } },
       ],
     );
   }
 
   return (
     <SafeAreaView edges={['top']} style={[s.flex, { backgroundColor: t.bg }]}>
-      <View style={s.header}>
-        <Pressable onPress={() => goBack('/')} hitSlop={12} style={s.back}>
-          <Ionicons name="chevron-back" size={18} color={t.primary} />
-          <Text style={{ color: t.primary, fontSize: 15 }}>Comptes</Text>
-        </Pressable>
-        <Text style={[s.title, { color: t.text }]}>Ajouter une banque</Text>
+      <Reveal>
+        <TopBar backLabel="Comptes" />
+        <Title sub="Lecture seule · DSP2" style={{ paddingHorizontal: 20, marginTop: 14 }}>Ajouter une banque</Title>
+        <Text style={[TEXT.small, { color: t.muted, paddingHorizontal: 20, marginTop: 6, lineHeight: 19 }]}>
+          La connexion se fait chez ta banque, dans son app. SelfFinance ne voit jamais tes identifiants.
+        </Text>
+      </Reveal>
+
+      <View style={[s.search, { backgroundColor: t.surfaceAlt, borderColor: t.border }]}>
+        <Ionicons name="search" size={16} color={t.faint} />
         <TextInput
-          value={q} onChangeText={setQ} placeholder="Rechercher (Fortuneo, Boursorama…)" placeholderTextColor={t.muted}
-          autoCorrect={false} clearButtonMode="while-editing"
-          style={[s.search, { color: t.text, backgroundColor: t.card, borderColor: t.border }]}
+          value={q} onChangeText={setQ} placeholder="Rechercher une banque…" placeholderTextColor={t.faint}
+          autoCorrect={false} autoCapitalize="none" returnKeyType="search"
+          style={[TEXT.body, { flex: 1, color: t.text, paddingVertical: 0 }]}
+          accessibilityLabel="Rechercher une banque"
         />
+        {q.length > 0 && (
+          <Text onPress={() => setQ('')} accessibilityRole="button">
+            <Ionicons name="close-circle" size={17} color={t.faint} />
+          </Text>
+        )}
       </View>
 
       {aspsps.error ? <ErrorBox message={aspsps.error} onRetry={aspsps.reload} />
-        : !aspsps.data ? <Loading />
+        : !aspsps.data ? <Loading compact />
         : (
           <FlatList
             data={list}
             keyExtractor={(a) => a.name}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 32 }}
+            contentContainerStyle={{ paddingBottom: 40, paddingTop: 6 }}
+            ListEmptyComponent={<Text style={[TEXT.small, { color: t.faint, textAlign: 'center', padding: 30 }]}>Aucune banque ne correspond.</Text>}
             renderItem={({ item }) => (
-              <Pressable
-                onPress={() => pick(item)} disabled={!!busy}
-                style={({ pressed }) => [s.row, { backgroundColor: pressed ? t.border : t.card, borderColor: t.border }]}>
-                {item.logo
-                  ? <Image source={{ uri: item.logo }} style={s.logo} resizeMode="contain" />
-                  : <View style={[s.logo, { backgroundColor: t.tag }]} />}
-                <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{item.name}</Text>
-                {busy === item.name ? <ActivityIndicator color={t.primary} />
-                  : connected.has(item.name) ? <Text style={[s.badge, { color: t.success }]}>connectée</Text>
-                  : <Ionicons name="add-circle-outline" size={20} color={t.primary} />}
-              </Pressable>
+              <Press onPress={() => pick(item)} disabled={!!busy} accessibilityLabel={`Connecter ${item.name}`}>
+                {(pressed) => (
+                  <View style={[s.row, { backgroundColor: pressed ? t.surfaceAlt : 'transparent', borderColor: t.hairline }]}>
+                    <View style={[s.logoBox, { backgroundColor: t.scheme === 'dark' ? '#FFFFFF' : t.card, borderColor: t.hairline }]}>
+                      {item.logo
+                        ? <Image source={{ uri: item.logo }} style={s.logo} resizeMode="contain" />
+                        : <Ionicons name="business-outline" size={17} color={t.muted} />}
+                    </View>
+                    <Text style={[TEXT.bodyMedium, { color: t.text, flex: 1 }]} numberOfLines={1}>{item.name}</Text>
+                    {busy === item.name
+                      ? <ActivityIndicator color={t.accent} />
+                      : connected.has(item.name)
+                        ? <Text style={[TEXT.micro, { color: t.success }]}>connectée</Text>
+                        : <Ionicons name="add" size={19} color={t.accent} />}
+                  </View>
+                )}
+              </Press>
             )}
           />
         )}
@@ -86,12 +100,11 @@ export default function AddBank() {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  header: { paddingHorizontal: 16, paddingBottom: 8, gap: 10 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingTop: 8 },
-  title: { fontSize: 28, fontWeight: '700' },
-  search: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, marginHorizontal: 12, marginBottom: 6, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
-  logo: { width: 32, height: 32, borderRadius: 8 },
-  name: { flex: 1, fontSize: 15, fontWeight: '500' },
-  badge: { fontSize: 12, fontWeight: '600' },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 16,
+    paddingHorizontal: 13, paddingVertical: 11, borderRadius: RADIUS.md, borderWidth: StyleSheet.hairlineWidth,
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  logoBox: { width: 40, height: 40, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 6 },
+  logo: { width: '100%', height: '100%' },
 });

@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
 import { MAX_AUTO_SYNCS, fetchAutoHours, saveAutoHours, useLoad } from '@/lib/data';
-import { useTheme } from '@/lib/theme';
+import { RADIUS, TEXT, useTheme } from '@/lib/theme';
 import { ErrorBox, Loading } from '@/components/ui';
+import { Card, Divider } from '@/components/surface';
+import { PressScale, Reveal, Toggle } from '@/components/motion';
+import { TopBar, Title } from '@/components/page';
 import { showAlert } from '@/lib/dialog';
 import { goBack } from '@/lib/nav';
 
@@ -22,7 +24,14 @@ export default function Settings() {
   const [busy, setBusy] = useState(false);
 
   const current = draft ?? saved.data;
-  if (!current) return saved.error ? <ErrorBox message={saved.error} onRetry={saved.reload} /> : <Loading />;
+  if (!current) {
+    return (
+      <SafeAreaView edges={['top']} style={[s.flex, { backgroundColor: t.bg }]}>
+        <TopBar backLabel="Comptes" />
+        {saved.error ? <ErrorBox message={saved.error} onRetry={saved.reload} /> : <Loading />}
+      </SafeAreaView>
+    );
+  }
   const hours: number[] = current;
 
   // Heures à remettre quand on réactive la synchro automatique.
@@ -69,70 +78,100 @@ export default function Settings() {
 
   return (
     <SafeAreaView edges={['top']} style={[s.flex, { backgroundColor: t.bg }]}>
-      <ScrollView contentContainerStyle={s.content}>
-        <Pressable onPress={() => goBack('/')} hitSlop={12} style={s.back}>
-          <Ionicons name="chevron-back" size={18} color={t.primary} />
-          <Text style={{ color: t.primary, fontSize: 15 }}>Comptes</Text>
-        </Pressable>
-        <Text style={[s.title, { color: t.text }]}>Synchronisation</Text>
+      <ScrollView contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+        <Reveal>
+          <TopBar backLabel="Comptes" />
+          <Title sub="Réglages" style={{ paddingHorizontal: 20, marginTop: 16 }}>Synchronisation</Title>
+        </Reveal>
 
-        <View style={[s.card, { backgroundColor: t.card, borderColor: t.border }]}>
-          <View style={s.row}>
-            <View style={s.grow}>
-              <Text style={[s.label, { color: t.text }]}>Synchro automatique</Text>
-              <Text style={[s.small, { color: t.muted }]}>
-                {auto ? 'Les banques sont interrogées aux heures choisies.' : 'Les données ne bougent que quand tu synchronises.'}
-              </Text>
-            </View>
-            <Switch value={auto} onValueChange={toggleAuto} trackColor={{ true: t.primary }} />
-          </View>
-
-          {auto && (
-            <>
-              <Text style={[s.section, { color: t.muted }]}>
-                HEURES (HEURE DE PARIS) · {hours.length}/{MAX_AUTO_SYNCS}
-              </Text>
-              <View style={s.grid}>
-                {HOURS.map((h) => {
-                  const on = hours.includes(h);
-                  const full = !on && hours.length >= MAX_AUTO_SYNCS;
-                  return (
-                    <Pressable
-                      key={h} onPress={() => toggleHour(h)} disabled={full}
-                      style={[s.hour, {
-                        backgroundColor: on ? t.primary : 'transparent',
-                        borderColor: on ? t.primary : t.border,
-                        opacity: full ? 0.35 : 1,
-                      }]}>
-                      <Text style={{ color: on ? t.primaryText : t.text, fontWeight: on ? '700' : '400', fontVariant: ['tabular-nums'] }}>
-                        {h} h
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+        <Reveal delay={70} style={{ marginTop: 20, paddingHorizontal: 20 }}>
+          <Card>
+            <View style={s.row}>
+              <View style={s.grow}>
+                <Text style={[TEXT.title, { color: t.text }]}>Synchro automatique</Text>
+                <Text style={[TEXT.small, { color: t.muted, marginTop: 3 }]}>
+                  {auto ? 'Les banques sont interrogées aux heures choisies.' : 'Les données ne bougent que quand tu synchronises.'}
+                </Text>
               </View>
-            </>
-          )}
-        </View>
+              <Toggle value={auto} onChange={toggleAuto} label="Synchro automatique" />
+            </View>
 
-        <View style={[s.card, { backgroundColor: t.card, borderColor: t.border }]}>
-          <Text style={[s.label, { color: t.text }]}>
-            {hours.length} automatique{hours.length > 1 ? 's' : ''} + {manual} manuelle{manual > 1 ? 's' : ''} par jour
-          </Text>
-          <Text style={[s.small, { color: t.muted }]}>
-            Les banques limitent l&apos;accès à tes comptes à {DAILY_LIMIT} fois par jour. Les synchros automatiques en
-            font partie : chaque heure retirée ici te donne une synchro manuelle de plus.
-          </Text>
-          {auto && sorted.length > 0 && (
-            <Text style={[s.small, { color: t.muted, marginTop: 6 }]}>Prévu : {sorted.map((h) => `${h} h`).join(', ')}</Text>
-          )}
-        </View>
+            {auto && (
+              <>
+                <Divider style={{ marginVertical: 14 }} />
+                <View style={{ flexDirection: 'row', alignItems: 'baseline', marginBottom: 10 }}>
+                  <Text style={[TEXT.label, { color: t.faint }]}>Heures · heure de Paris</Text>
+                  <View style={s.grow} />
+                  <Text style={[TEXT.micro, { color: hours.length >= MAX_AUTO_SYNCS ? t.accent : t.muted }]}>
+                    {hours.length}/{MAX_AUTO_SYNCS}
+                  </Text>
+                </View>
+                <View style={s.grid}>
+                  {HOURS.map((h) => {
+                    const on = hours.includes(h);
+                    const full = !on && hours.length >= MAX_AUTO_SYNCS;
+                    return (
+                      <PressScale key={h} onPress={() => toggleHour(h)} disabled={full} scale={0.94}>
+                        <View style={[s.hour, {
+                          backgroundColor: on ? t.accentSoft : t.surfaceAlt,
+                          borderColor: on ? t.accentBorder : t.border,
+                          opacity: full ? 0.32 : 1,
+                        }]}>
+                          <Text style={[TEXT.amountSmall, {
+                            color: on ? t.accent : t.muted,
+                            fontSize: 13,
+                          }]}>
+                            {String(h).padStart(2, '0')} h
+                          </Text>
+                        </View>
+                      </PressScale>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+          </Card>
+        </Reveal>
 
-        <Pressable
-          onPress={save} disabled={!changed || busy}
-          style={[s.button, { backgroundColor: t.primary, opacity: !changed || busy ? 0.45 : 1 }]}>
-          {busy ? <ActivityIndicator color={t.primaryText} /> : <Text style={[s.buttonText, { color: t.primaryText }]}>Enregistrer</Text>}
-        </Pressable>
+        <Reveal delay={130} style={{ marginTop: 14, paddingHorizontal: 20 }}>
+          <Card padded>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Text style={[TEXT.amount, { color: t.text, fontSize: 22 }]}>{hours.length}</Text>
+              <Text style={[TEXT.small, { color: t.muted, flex: 1 }]}>synchro{hours.length > 1 ? 's' : ''} automatique{hours.length > 1 ? 's' : ''} · {manual} manuelle{manual > 1 ? 's' : ''}</Text>
+            </View>
+            <Text style={[TEXT.small, { color: t.muted, marginTop: 8, lineHeight: 19 }]}>
+              Les banques limitent l&apos;accès à tes comptes à {DAILY_LIMIT} fois par jour. Les synchros automatiques en
+              font partie : chaque heure retirée ici te donne une synchro manuelle de plus.
+            </Text>
+            {auto && sorted.length > 0 && (
+              <Text style={[TEXT.micro, { color: t.accent, marginTop: 10 }]}>
+                Prévu : {sorted.map((h) => `${h} h`).join('  ·  ')}
+              </Text>
+            )}
+          </Card>
+        </Reveal>
+
+        <Reveal delay={190} style={{ paddingHorizontal: 20, marginTop: 18 }}>
+          <PressScale onPress={save} disabled={!changed || busy}>
+            <View style={[s.button, changed
+              ? { backgroundColor: t.scheme === 'dark' ? t.accent : t.text }
+              : { borderWidth: 1, borderColor: t.border, backgroundColor: 'transparent' }]}>
+              {busy
+                ? <ActivityIndicator color={t.scheme === 'dark' ? '#20180C' : '#FFFFFF'} />
+                : (
+                  <Text style={[TEXT.bodyMedium, {
+                    color: changed ? (t.scheme === 'dark' ? '#20180C' : '#FFFFFF') : t.muted,
+                    fontSize: 16,
+                  }]}>
+                    Enregistrer
+                  </Text>
+                )}
+            </View>
+          </PressScale>
+          <Text style={[TEXT.micro, { color: t.faint, textAlign: 'center', marginTop: 10 }]}>
+            {changed ? 'Modifications non enregistrées' : 'Tout est à jour'}
+          </Text>
+        </Reveal>
       </ScrollView>
     </SafeAreaView>
   );
@@ -140,17 +179,13 @@ export default function Settings() {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 14 },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingTop: 8 },
-  title: { fontSize: 28, fontWeight: '700', marginBottom: 4 },
-  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  content: { paddingBottom: 40 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
   grow: { flex: 1 },
-  label: { fontSize: 16, fontWeight: '600' },
-  small: { fontSize: 13, lineHeight: 18 },
-  section: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, marginTop: 16, marginBottom: 8 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  hour: { width: '22%', flexGrow: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, borderWidth: 1 },
-  button: { borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 4 },
-  buttonText: { fontSize: 16, fontWeight: '600' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 16, paddingBottom: 16 },
+  hour: {
+    width: 52, alignItems: 'center', paddingVertical: 9,
+    borderRadius: RADIUS.sm, borderWidth: StyleSheet.hairlineWidth,
+  },
+  button: { height: 52, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
 });

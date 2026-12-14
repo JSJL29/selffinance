@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -10,21 +10,38 @@ import { showAlert } from '@/lib/dialog';
 import { type ListItem, groupByDay, pairTransfers, withoutInternal } from '@/lib/transfers';
 import { fetchManualAccounts } from '@/lib/patrimoine';
 import { money, monthLabel } from '@/lib/format';
-import { bankShortName, useTheme } from '@/lib/theme';
+import { bankShortName, RADIUS, TEXT, useTheme } from '@/lib/theme';
 import { type Category, budgetFlow, catalog, categorize, choiceKeys, choiceOf, isCustom, isSpending, nextColor } from '@/lib/categories';
 import { SpendingFlow } from '@/components/SpendingFlow';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { TransferPicker } from '@/components/TransferPicker';
 import { Chip, DayHeader, Empty, ErrorBox, Loading, TransferRow, TxRow } from '@/components/ui';
+import { Card } from '@/components/surface';
+import { Press, PressScale, Reveal } from '@/components/motion';
 
 // Choix « masquer les virements internes », gardé sur l'appareil (stockage local, peut être indisponible).
 const HIDE_KEY = 'transactions.hideInternal';
+const FLOW_KEY = 'transactions.flowOpen';
+const readFlow = () => { try { return localStorage.getItem(FLOW_KEY) === '1'; } catch { return false; } };
+const writeFlow = (v: boolean) => { try { localStorage.setItem(FLOW_KEY, v ? '1' : '0'); } catch { /* sans effet */ } };
 const readHide = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } };
 const writeHide = (v: boolean) => { try { localStorage.setItem(HIDE_KEY, v ? '1' : '0'); } catch { /* sans effet */ } };
 
 const itemKey = (i: ListItem) => (i.kind === 'tx' ? String(i.tx.id) : `v${i.out.id}-${i.in.id}`);
 
 const ALL = 'Tous';
+
+/** Somme d'une journée (hors virements internes), pour l'en-tête de section. */
+function dayTotal(items: ListItem[]): number | undefined {
+  let total = 0;
+  let any = false;
+  for (const i of items) {
+    if (i.kind !== 'tx' || i.tx.is_internal || i.tx.amount_eur == null) continue;
+    total += i.tx.amount_eur;
+    any = true;
+  }
+  return any ? total : undefined;
+}
 
 export default function Transactions() {
   const t = useTheme();
@@ -33,6 +50,7 @@ export default function Transactions() {
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
   const [bank, setBank] = useState(ALL);
+  const [query, setQuery] = useState('');
   const { data, error, refreshing, refresh, reload } = useLoad(() => fetchMonthTx(month), [month.getTime()], `tx:${month.getFullYear()}-${month.getMonth() + 1}`);
 
   const banks = useMemo(() => [...new Set((data ?? []).map((x) => x.bank))].sort((a, b) => a.localeCompare(b, 'fr')), [data]);
@@ -89,10 +107,19 @@ export default function Transactions() {
   }, [byBank, manualNames, hideInternal, manualCats, cat]);
   const [sel, setSel] = useState<string | null>(null);
   const node = budget.nodes.some((n) => n.id === sel) ? sel : null;
+  const searched = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return byBank;
+    const num = q.replace(/\s/g, '').replace(',', '.');
+    return byBank.filter((x) => {
+      const hay = [x.counterparty, x.description, x.bank, x.currency].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q) || String(x.amount).replace('.', ',').includes(num) || String(x.amount).includes(num);
+    });
+  }, [byBank, query]);
   const shown = useMemo(() => {
     const ids = node ? budget.members.get(node) : null;
-    return ids ? byBank.filter((x) => ids.has(x.id)) : byBank;
-  }, [byBank, node, budget]);
+    return ids ? searched.filter((x) => ids.has(x.id)) : searched;
+  }, [searched, node, budget]);
   // Virement SG → BNP : les deux opérations réunies en une ligne (totaux inchangés, les internes en sont exclus).
   const sections = useMemo(() => {
     const items = pairTransfers(shown, manualNames);
@@ -113,55 +140,133 @@ export default function Transactions() {
         sections={sections}
         keyExtractor={itemKey}
         stickySectionHeadersEnabled
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.primary} colors={[t.primary]} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.accent} colors={[t.accent]} progressBackgroundColor={t.card} />}
         ListHeaderComponent={
           <View>
-            <View style={s.header}>
-              <Text style={[s.title, { color: t.text }]}>Toutes les transactions</Text>
-              <View style={s.monthRow}>
-                <Pressable onPress={() => shift(-1)} hitSlop={12}><Ionicons name="chevron-back" size={20} color={t.primary} /></Pressable>
-                <Text style={[s.month, { color: t.text }]}>{monthLabel(month)}</Text>
-                <Pressable onPress={() => shift(1)} disabled={isCurrent} hitSlop={12}>
-                  <Ionicons name="chevron-forward" size={20} color={isCurrent ? t.border : t.primary} />
-                </Pressable>
-              </View>
-              <Text style={[s.small, { color: t.muted }]}>Dépenses hors virements internes</Text>
-              <View style={s.totalRow}>
-                <Text style={[s.big, { color: t.text }]}>{money(spent)}</Text>
-                <Pressable
-                  onPress={toggleHide} hitSlop={8}
-                  accessibilityRole="switch" accessibilityState={{ checked: hideInternal }}
-                  accessibilityLabel="Masquer les virements internes"
-                  style={[s.hideBtn, { borderColor: hideInternal ? t.primary : t.border, backgroundColor: hideInternal ? t.tag : 'transparent' }]}>
-                  <Ionicons name={hideInternal ? 'eye-off-outline' : 'eye-outline'} size={16} color={hideInternal ? t.primary : t.muted} />
-                  <Text style={{ color: hideInternal ? t.primary : t.muted, fontSize: 13, fontWeight: '600' }}>
-                    {hideInternal ? 'Internes masqués' : 'Internes visibles'}
+            <Reveal>
+              <View style={s.header}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text style={[TEXT.label, { color: t.faint }]}>Transactions</Text>
+                  <View style={s.grow} />
+                  <Press onPress={toggleHide} accessibilityLabel={hideInternal ? 'Afficher les virements internes' : 'Masquer les virements internes'}>
+                    <View style={[s.eye, { borderColor: hideInternal ? t.accentBorder : t.border, backgroundColor: hideInternal ? t.accentSoft : 'transparent' }]}>
+                      <Ionicons name={hideInternal ? 'eye-off-outline' : 'eye-outline'} size={14} color={hideInternal ? t.accent : t.muted} />
+                      <Text style={[TEXT.micro, { color: hideInternal ? t.accent : t.muted }]}>
+                        {hideInternal ? 'internes masqués' : 'internes visibles'}
+                      </Text>
+                    </View>
+                  </Press>
+                </View>
+
+                <View style={s.monthRow}>
+                  <PressScale onPress={() => shift(-1)} accessibilityLabel="Mois précédent">
+                    <View style={[s.arrow, { borderColor: t.border, backgroundColor: t.card }]}>
+                      <Ionicons name="chevron-back" size={17} color={t.text} />
+                    </View>
+                  </PressScale>
+                  <Text style={[TEXT.h1, { color: t.text, fontSize: 28, flex: 1, textAlign: 'center' }]} numberOfLines={1}>
+                    {monthLabel(month)}
                   </Text>
-                </Pressable>
+                  <PressScale onPress={() => shift(1)} disabled={isCurrent} accessibilityLabel="Mois suivant">
+                    <View style={[s.arrow, { borderColor: t.border, backgroundColor: t.card, opacity: isCurrent ? 0.4 : 1 }]}>
+                      <Ionicons name="chevron-forward" size={17} color={t.text} />
+                    </View>
+                  </PressScale>
+                </View>
+
+                <View style={s.totalRow}>
+                  <View style={s.grow}>
+                    <Text style={[TEXT.label, { color: t.faint }]}>Dépenses</Text>
+                    <Text style={[TEXT.displaySmall, { color: t.text, marginTop: 2 }]} numberOfLines={1} adjustsFontSizeToFit>
+                      {money(Math.abs(spent))}
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: 3 }}>
+                    <Text style={[TEXT.label, { color: t.faint }]}>Rentrées</Text>
+                    <Text style={[TEXT.amount, { color: received > 0 ? t.success : t.muted }]}>
+                      {money(received, 'EUR', { sign: true })}
+                    </Text>
+                  </View>
+                </View>
               </View>
-              {received > 0 && <Text style={[s.small, { color: t.success }]}>Rentrées : {money(received, 'EUR', { sign: true })}</Text>}
-            </View>
+            </Reveal>
+
+            <Reveal delay={50}>
+              <View style={[s.search, { backgroundColor: t.surfaceAlt, borderColor: t.border }]}>
+                <Ionicons name="search" size={16} color={t.faint} />
+                <TextInput
+                  value={query} onChangeText={setQuery} placeholder="Rechercher une opération, une banque…"
+                  placeholderTextColor={t.faint}
+                  style={[TEXT.body, { flex: 1, color: t.text, paddingVertical: 0 }]}
+                  autoCorrect={false} autoCapitalize="none" returnKeyType="search"
+                  accessibilityLabel="Rechercher une opération"
+                />
+                {query.length > 0 && (
+                  <Press onPress={() => setQuery('')} accessibilityLabel="Effacer la recherche">
+                    <Ionicons name="close-circle" size={17} color={t.faint} />
+                  </Press>
+                )}
+              </View>
+            </Reveal>
+
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
-              {[ALL, ...banks].map((b) => (
-                <Chip key={b} label={b === ALL ? b : bankShortName(b)} on={bank === b} onPress={() => setBank(b)} />
+              <Chip label={ALL} on={bank === ALL} onPress={() => setBank(ALL)} />
+              {banks.map((b) => (
+                <Chip key={b} label={bankShortName(b)} on={bank === b} onPress={() => setBank(b)} />
               ))}
             </ScrollView>
-            <SpendingFlow budget={budget} selected={node} onSelect={setSel} />
+
+            {budget.nodes.length > 0 && (
+              <Reveal delay={90}>
+                <BudgetCard budget={budget} node={node} onSelect={setSel} />
+              </Reveal>
+            )}
+
             {error && <ErrorBox message={error} onRetry={reload} />}
+            {query.trim() !== '' && (
+              <View style={{ paddingHorizontal: 20, paddingTop: 14 }}>
+                <Text style={[TEXT.small, { color: t.faint }]}>
+                  {shown.length} résultat{shown.length > 1 ? 's' : ''} pour « {query.trim()} »
+                </Text>
+              </View>
+            )}
           </View>
         }
-        renderSectionHeader={({ section }) => <DayHeader iso={section.title} />}
-        renderItem={({ item }) => (item.kind === 'tx'
+        renderSectionHeader={({ section }) => <DayHeader iso={section.title} total={dayTotal(section.data)} />}
+        renderItem={({ item, index, section }) => (item.kind === 'tx'
           ? (
-            <Pressable
+            <Press
               onPress={() => (isSpending(item.tx) ? setEditing(item.tx) : setTransferring(item.tx))}
-              accessibilityHint={isSpending(item.tx) ? 'Changer la catégorie ou classer en virement interne' : 'Classer en virement interne'}>
-              <TxRow tx={item.tx} showBank />
-            </Pressable>
+              accessibilityHint={isSpending(item.tx) ? 'Changer la catégorie ou classer en virement interne' : 'Classer en virement interne'}
+            >
+              {(pressed) => (
+                <View style={{ backgroundColor: pressed ? t.surfaceAlt : 'transparent' }}>
+                  <TxRow
+                    tx={item.tx}
+                    showBank
+                    category={categorize(item.tx, manualCats, cat)}
+                    last={index === section.data.length - 1}
+                  />
+                </View>
+              )}
+            </Press>
           )
-          : <TransferRow out={item.out} in={item.in} />)}
-        ListEmptyComponent={data ? <Empty text="Aucune opération ce mois-ci." /> : error ? undefined : <Loading compact />}
-        contentContainerStyle={{ paddingBottom: 32 }}
+          : (
+            <View>
+              <TransferRow out={item.out} in={item.in} last={index === section.data.length - 1} />
+            </View>
+          ))}
+        ListEmptyComponent={data
+          ? (
+            <Empty
+              icon={query ? 'search-outline' : 'receipt-outline'}
+              text={query
+                ? `Rien ne correspond à « ${query.trim()} » ce mois-ci.`
+                : 'Aucune opération ce mois-ci.'}
+            />
+          )
+          : error ? undefined : <Loading compact />}
+        contentContainerStyle={{ paddingBottom: 130 }}
       />
       <CategoryPicker
         tx={editing} current={editing && categorize(editing, manualCats, cat).key} catalog={cat}
@@ -177,15 +282,70 @@ export default function Transactions() {
   );
 }
 
+/** « Où part l'argent » : la répartition toujours lisible, le diagramme de flux sur demande. */
+function BudgetCard({ budget, node, onSelect }: {
+  budget: ReturnType<typeof budgetFlow>; node: string | null; onSelect: (id: string | null) => void;
+}) {
+  const t = useTheme();
+  const [open, setOpen] = useState(readFlow);
+  const toggle = () => setOpen((v) => { writeFlow(!v); return !v; });
+  const groups = budget.nodes
+    .filter((n) => n.col === 2 && n.id !== 'reste')
+    .sort((a, b) => b.value - a.value);
+
+  const reste = budget.nodes.find((n) => n.id === 'reste')?.value ?? 0;
+  const parts = [...groups.map((g) => ({ value: g.value, color: g.color, label: g.label }))];
+  if (reste > 0) parts.push({ value: reste, color: t.success, label: 'Disponible' });
+  return (
+    <View style={{ paddingHorizontal: 20, marginTop: 8 }}>
+      <Card>
+        <View style={{ paddingHorizontal: 16, paddingTop: 16 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+            <Text style={[TEXT.title, { color: t.text }]}>{'Où part l\'argent'}</Text>
+            <View style={s.grow} />
+            <Text style={[TEXT.micro, { color: t.faint }]} numberOfLines={1}>
+              {money(budget.income)} rentrés
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 3, height: 9, borderRadius: 5, overflow: 'hidden', marginTop: 12 }}>
+            {parts.map((p) => (
+              <View key={p.label} style={{ flex: Math.max(p.value, 0.0001), backgroundColor: p.color, borderRadius: 5 }} />
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 }}>
+            {parts.slice(0, 5).map((p) => (
+              <View key={p.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.color }} />
+                <Text style={[TEXT.micro, { color: t.muted, fontSize: 11 }]} numberOfLines={1}>{p.label}</Text>
+                <Text style={[TEXT.amountSmall, { color: t.text, fontSize: 11 }]}>{money(p.value)}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <Press onPress={toggle} style={{ marginTop: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 10 }}>
+            <Ionicons name={open ? 'chevron-up' : 'analytics-outline'} size={14} color={t.accent} />
+            <Text style={[TEXT.smallMedium, { color: t.accent }]}>
+              {open ? 'Réduire le diagramme' : 'Voir le diagramme de flux'}
+            </Text>
+          </View>
+        </Press>
+
+        {open && <SpendingFlow budget={budget} selected={node} onSelect={onSelect} />}
+      </Card>
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  header: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 8 },
-  title: { fontSize: 22, fontWeight: '700' },
-  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, marginBottom: 6 },
-  month: { fontSize: 16, fontWeight: '600', minWidth: 130, textAlign: 'center' },
-  small: { fontSize: 13 },
-  big: { fontSize: 34, fontWeight: '700', marginVertical: 2, fontVariant: ['tabular-nums'] },
-  totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  hideBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1 },
-  chips: { gap: 8, paddingHorizontal: 20, paddingVertical: 8 },
+  header: { paddingHorizontal: 20, paddingTop: 14 },
+  grow: { flex: 1 },
+  eye: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: RADIUS.pill, paddingHorizontal: 10, paddingVertical: 5 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 },
+  arrow: { width: 34, height: 34, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
+  totalRow: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 14, gap: 12 },
+  chips: { gap: 7, paddingHorizontal: 20, paddingVertical: 2 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginTop: 16, paddingHorizontal: 13, paddingVertical: 11, borderRadius: RADIUS.md, borderWidth: StyleSheet.hairlineWidth },
 });

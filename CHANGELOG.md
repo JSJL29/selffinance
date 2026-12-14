@@ -3,6 +3,21 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.4.0 — 14/12/2026
+
+Refonte visuelle complète : le langage « Encre ».
+
+- **Nouvelle identité** : papier chaud en clair, encre profonde en sombre, un seul accent champagne, chiffres en serif. Les polices Inter et Instrument Serif sont embarquées dans l'app — même rendu sur Android, iOS et le web.
+- **Carte héros** : le total du patrimoine (et la trésorerie des comptes) s'affiche sur une carte d'encre, avec sa variation, une étincelle de courbe et des chiffres qui montent à l'ouverture.
+- **Composition** : barre d'allocation Banques / Épargne / Placements avec les pourcentages (la somme fait toujours 100 %).
+- **Courbes** : lissées, aire dégradée, graduations lisibles, dernier point marqué ; la bulle de valeur au doigt et la comparaison à deux doigts sont conservées.
+- **Transactions** : recherche plein texte, total par jour, icône de catégorie par opération, mois en grand avec flèches. « Où part l'argent » est replié par défaut : la barre de répartition reste visible, le diagramme de flux s'ouvre d'un toucher (choix mémorisé).
+- **Navigation** : barre d'onglets flottante, l'onglet actif s'élargit en pastille champagne.
+- **États** : squelettes de chargement au lieu des roues, états vides illustrés, hors connexion et feuilles du bas (catégories, virements) redessinés, filet de sécurité si un écran casse.
+- **Nouvelle icône et nouvel écran de démarrage** assortis.
+- **À faire** : rien côté serveur. **Recompiler l'APK** (l'icône et l'écran de démarrage sont des ressources natives) : `cd app && npx eas-cli build -p android --profile preview`, puis installer le nouvel APK.
+- Action manuelle : réinstaller l'APK ; les mises à jour JavaScript suivantes repasseront par `eas update`.
+
 ## 1.3.0 (mise à jour du 05/12/2026)
 
 - **Historique des placements** : un virement vers le cash d'un compte de placement (PEA, CTO…) compte comme un apport, plus comme une plus-value, dans « Face au S&P 500 » et la ligne « Investi ». Investi = titres au PRU + liquidités − gains encaissés (ventes, dividendes). Photos déjà prises rattrapées.

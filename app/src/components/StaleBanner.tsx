@@ -6,10 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { staleStore } from '@/lib/data';
 import { staleLabel } from '@/lib/stale';
-import { useTheme } from '@/lib/theme';
+import { RADIUS, TEXT, useTheme } from '@/lib/theme';
 
 const RETRY_MS = 10_000;
-const TAB_BAR = 64; // au-dessus de la barre d'onglets
+const TAB_BAR = 84; // au-dessus de la barre d'onglets flottante
 
 export function StaleBanner() {
   const t = useTheme();
@@ -42,10 +42,10 @@ export function StaleBanner() {
       <Pressable
         onPress={retry} disabled={trying} accessibilityRole="button"
         accessibilityLabel={`${staleLabel(at)}. Toucher pour réessayer.`}
-        style={[s.pill, { backgroundColor: t.card, borderColor: t.border }]}>
-        <Ionicons name="cloud-offline-outline" size={15} color={t.muted} />
-        <Text style={{ color: t.text, fontSize: 13, fontWeight: '600' }}>{staleLabel(at)}</Text>
-        {trying ? <ActivityIndicator size="small" color={t.muted} /> : <Ionicons name="refresh" size={14} color={t.primary} />}
+        style={[s.pill, { backgroundColor: t.scheme === 'dark' ? t.surfaceAlt : t.card, borderColor: t.border }]}>
+        <Ionicons name="cloud-offline-outline" size={14} color={t.accent} />
+        <Text style={[TEXT.smallMedium, { color: t.text }]}>{staleLabel(at)}</Text>
+        {trying ? <ActivityIndicator size="small" color={t.muted} /> : <Ionicons name="refresh" size={13} color={t.accent} />}
       </Pressable>
     </View>
   );
@@ -54,8 +54,8 @@ export function StaleBanner() {
 const s = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth, elevation: 3,
-    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 },
+    flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 9, borderRadius: RADIUS.pill,
+    borderWidth: StyleSheet.hairlineWidth, elevation: 6,
+    shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 },
   },
 });

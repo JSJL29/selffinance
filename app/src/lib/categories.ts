@@ -95,7 +95,7 @@ export function categorize(t: Tx, manual?: Map<string, string>, cat: Catalog = D
 export function incomeLabel(t: Tx): string {
   const s = text(t);
   if (/\b(salaire|paie|remuneration|payroll|traitement)\b/.test(s)) return 'Salaire';
-  if (/\b(caf|pole emploi|france travail|cpam|ameli|remboursement|rembt)\b/.test(s)) return 'Aides et remboursements';
+  if (/\b(caf|pole emploi|france travail|cpam|ameli|remboursement|rembt)\b/.test(s)) return 'Aides';
   return 'Autres rentrées';
 }
 
@@ -156,19 +156,20 @@ export function budgetFlow(items: ListItem[], manual?: Map<string, string>, cat:
     nodes.push({ id, label, color, col: 0, value: v });
     links.push({ from: id, to: 'budget', value: v });
   };
-  for (const [label, v] of desc(incomes)) source(`in:${label}`, label, '#3B82F6', v);
+  for (const [label, v] of desc(incomes)) source(`in:${label}`, label, '#0F8F6F', v);
   for (const [label, v] of taken) source(`r:${label}`, `Repris : ${label}`, '#94A3B8', v);
   if (out > inflow) source('manque', 'Pris sur les comptes', '#94A3B8', out - inflow);
-  nodes.push({ id: 'budget', label: 'Budget', color: '#F97316', col: 1, value: Math.max(inflow, out) });
+  nodes.push({ id: 'budget', label: 'Budget', color: '#C79A5C', col: 1, value: Math.max(inflow, out) });
 
   const rank = (k: string) => (k === EPARGNE.key ? -1 : k === 'autres' ? 1 : 0);
   const order = desc(groups).sort((a, b) => rank(a[0]) - rank(b[0]));
   for (const [key, v] of order) {
     const g = groupOf(key);
-    nodes.push({ id: `g:${key}`, label: g.label, color: g.color, col: 2, value: v });
+    // Libellé court dans le diagramme (les feuilles de choix gardent le nom complet).
+    nodes.push({ id: `g:${key}`, label: key === EPARGNE.key ? 'Épargne' : g.label, color: g.color, col: 2, value: v });
     links.push({ from: 'budget', to: `g:${key}`, value: v });
     const children = key === EPARGNE.key
-      ? [...savings].map(([name, cv]) => ({ id: `s:${name}`, label: name, color: '#FBBF24', value: cv }))
+      ? [...savings].map(([name, cv]) => ({ id: `s:${name}`, label: name, color: '#E3C089', value: cv }))
       : desc(cats).map(([k, cv]) => ({ c: cat.all.find((r) => r.key === k) ?? OTHER, cv }))
         .filter(({ c }) => c.group === key && c.label !== g.label)
         .map(({ c, cv }) => ({ id: `c:${c.key}`, label: c.label, color: c.color, value: cv }));

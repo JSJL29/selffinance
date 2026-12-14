@@ -3,9 +3,15 @@ const nf = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFra
 const SYMBOLS: Record<string, string> = { EUR: '€', USD: '$', GBP: '£', CHF: 'CHF' };
 
 export function money(n: number, currency = 'EUR', opts: { sign?: boolean } = {}): string {
-  const s = nf.format(Math.abs(n));
+  // Intl insère une espace fine insécable : trop étroite en serif, on garde une espace normale.
+  const s = nf.format(Math.abs(n)).replace(/[\u202f\u00a0]/g, ' ');
   const sign = n < 0 ? '−' : opts.sign && n > 0 ? '+' : '';
   return `${sign}${s} ${SYMBOLS[currency] ?? currency}`;
+}
+
+/** Montant prêt à être saisi : « 2 140,50 » (sans devise ni signe). */
+export function amountInput(n: number): string {
+  return nf.format(n).replace(/[\u202f\u00a0]/g, ' ');
 }
 
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });

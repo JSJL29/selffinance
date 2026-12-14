@@ -7,9 +7,9 @@ import {
   ENVELOPES, Envelope, MIN_TRANSFER_PATTERN, ManualAccount, currentCash, deleteManualAccount, envelopeLabel,
   fetchManualAccount, saveManualAccount,
 } from '@/lib/patrimoine';
-import { isoDay, parseAmount } from '@/lib/format';
+import { amountInput, isoDay, parseAmount } from '@/lib/format';
 import { transfersFromOnSave } from '@/lib/positions';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { Chip, ErrorBox, Loading } from '@/components/ui';
 import { BackLink, CurrencyPicker, DangerLink, Field, PrimaryButton, currencySymbol } from '@/components/form';
 import { showAlert } from '@/lib/dialog';
@@ -44,7 +44,7 @@ function AccountForm({ account }: { account: ManualAccount | null }) {
   const [name, setName] = useState(account?.name ?? '');
   const [institution, setInstitution] = useState(account?.institution ?? '');
   // Solde virements compris : enregistrer repart de cette valeur (pas de virement perdu ni compté deux fois).
-  const [cash, setCash] = useState(account ? String(currentCash(account)).replace('.', ',') : '');
+  const [cash, setCash] = useState(account ? amountInput(currentCash(account)) : '');
   const [pattern, setPattern] = useState(account?.transfer_pattern ?? '');
   const [currency, setCurrency] = useState(account?.currency ?? 'EUR');
   const [busy, setBusy] = useState(false);
@@ -140,7 +140,7 @@ function AccountForm({ account }: { account: ManualAccount | null }) {
 const s = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 14 },
-  title: { fontSize: 28, fontWeight: '700' },
+  title: { fontFamily: FONT.serif, fontSize: 32, lineHeight: 36 },
   label: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

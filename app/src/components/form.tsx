@@ -1,15 +1,20 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, type TextInputProps, View } from 'react-native';
 import { Href } from 'expo-router';
 import { goBack } from '@/lib/nav';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '@/lib/theme';
+import { GOLD, RADIUS, TEXT, useTheme } from '@/lib/theme';
+import { GradientSurface } from '@/components/surface';
+import { PressScale } from '@/components/motion';
 
+/** Retour discret : rond de chevron, puis le nom de l'écran précédent. */
 export function BackLink({ label, fallback = '/' }: { label: string; fallback?: Href }) {
   const t = useTheme();
   return (
-    <Pressable onPress={() => goBack(fallback)} hitSlop={12} style={s.back}>
-      <Ionicons name="chevron-back" size={18} color={t.primary} />
-      <Text style={{ color: t.primary, fontSize: 15 }}>{label}</Text>
+    <Pressable onPress={() => goBack(fallback)} hitSlop={12} style={s.back} accessibilityLabel={`Retour à ${label}`}>
+      <View style={[s.backCircle, { borderColor: t.border, backgroundColor: t.card }]}>
+        <Ionicons name="chevron-back" size={19} color={t.text} />
+      </View>
+      <Text style={[TEXT.small, { color: t.muted }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -18,13 +23,14 @@ export function Field({ label, hint, ...input }: TextInputProps & { label: strin
   const t = useTheme();
   return (
     <View style={s.field}>
-      <Text style={[s.label, { color: t.muted }]}>{label}</Text>
+      <Text style={[TEXT.label, { color: t.faint }]}>{label}</Text>
       <TextInput
-        placeholderTextColor={t.muted}
+        placeholderTextColor={t.faint}
+        selectionColor={t.accent}
         {...input}
-        style={[s.input, { color: t.text, backgroundColor: t.card, borderColor: t.border }, input.style]}
+        style={[TEXT.body, s.input, { color: t.text, backgroundColor: t.surfaceAlt, borderColor: t.border }, input.style]}
       />
-      {hint && <Text style={[s.hint, { color: t.muted }]}>{hint}</Text>}
+      {hint && <Text style={[TEXT.small, { color: t.muted, lineHeight: 17 }]}>{hint}</Text>}
     </View>
   );
 }
@@ -34,10 +40,23 @@ export function PrimaryButton({ label, onPress, disabled, busy }: {
 }) {
   const t = useTheme();
   const off = disabled || busy;
+  if (off) {
+    return (
+      <View style={[s.button, { borderWidth: 1, borderColor: t.border }]}>
+        {busy
+          ? <ActivityIndicator color={t.muted} />
+          : <Text style={[TEXT.bodyMedium, { color: t.muted, fontSize: 16 }]}>{label}</Text>}
+      </View>
+    );
+  }
   return (
-    <Pressable onPress={onPress} disabled={off} style={[s.button, { backgroundColor: t.primary, opacity: off ? 0.45 : 1 }]}>
-      {busy ? <ActivityIndicator color={t.primaryText} /> : <Text style={[s.buttonText, { color: t.primaryText }]}>{label}</Text>}
-    </Pressable>
+    <PressScale onPress={onPress}>
+      <GradientSurface colors={GOLD} radius={RADIUS.md}>
+        <View style={s.button}>
+          <Text style={[TEXT.bodyMedium, { color: '#20180C', fontSize: 16 }]}>{label}</Text>
+        </View>
+      </GradientSurface>
+    </PressScale>
   );
 }
 
@@ -54,15 +73,19 @@ export function CurrencyPicker({ value, onChange, label = 'Devise' }: {
   const t = useTheme();
   return (
     <View style={s.field}>
-      <Text style={[s.label, { color: t.muted }]}>{label}</Text>
+      <Text style={[TEXT.label, { color: t.faint }]}>{label}</Text>
       <View style={s.row}>
         {CURRENCIES.map((c) => {
           const on = value === c.value;
           return (
             <Pressable
               key={c.value} onPress={() => onChange(c.value)}
-              style={[s.choice, { borderColor: on ? t.primary : t.border, backgroundColor: on ? t.primary : 'transparent' }]}>
-              <Text style={{ color: on ? t.primaryText : t.text, fontWeight: on ? '600' : '400' }}>{c.label}</Text>
+              accessibilityRole="button" accessibilityState={{ selected: on }}
+              style={[s.choice, {
+                borderColor: on ? t.accentBorder : t.border,
+                backgroundColor: on ? t.accentSoft : 'transparent',
+              }]}>
+              <Text style={[TEXT.bodyMedium, { color: on ? t.accent : t.muted }]}>{c.label}</Text>
             </Pressable>
           );
         })}
@@ -75,18 +98,19 @@ export const currencySymbol = (c: string) => (c === 'USD' ? '$' : c === 'EUR' ? 
 
 export function DangerLink({ label, onPress }: { label: string; onPress: () => void }) {
   const t = useTheme();
-  return <Text onPress={onPress} style={[s.danger, { color: t.danger }]}>{label}</Text>;
+  return (
+    <Text onPress={onPress} accessibilityRole="button" style={[TEXT.smallMedium, { color: t.danger, textAlign: 'center', paddingVertical: 14 }]}>
+      {label}
+    </Text>
+  );
 }
 
 const s = StyleSheet.create({
-  back: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingTop: 8 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 9, alignSelf: 'flex-start' },
+  backCircle: { width: 40, height: 40, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, alignItems: 'center', justifyContent: 'center' },
   field: { gap: 6 },
-  label: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, textTransform: 'uppercase' },
-  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16 },
-  hint: { fontSize: 12 },
-  button: { borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 4 },
-  buttonText: { fontSize: 16, fontWeight: '600' },
-  danger: { textAlign: 'center', padding: 16, fontSize: 14, fontWeight: '600' },
+  input: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS.md, paddingHorizontal: 14, paddingVertical: 13 },
+  button: { height: 52, borderRadius: RADIUS.md, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', gap: 8 },
-  choice: { flex: 1, alignItems: 'center', borderWidth: 1, borderRadius: 12, paddingVertical: 10 },
+  choice: { flex: 1, alignItems: 'center', borderWidth: 1, borderRadius: RADIUS.md, paddingVertical: 12 },
 });

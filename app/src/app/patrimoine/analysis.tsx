@@ -5,7 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useLoad } from '@/lib/data';
 import { fetchAnalysisInputs } from '@/lib/patrimoine';
 import { type Block, type Verdict, VERDICT_LABEL, analyse, perfVsIndex } from '@/lib/analysis';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { money, pct } from '@/lib/format';
 import { ErrorBox, Loading } from '@/components/ui';
 import { BackLink } from '@/components/form';
@@ -106,10 +106,10 @@ function BlockCard({ b }: { b: Block }) {
 const s = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 10 },
-  title: { fontSize: 24, fontWeight: '700', marginTop: 8 },
+  title: { fontFamily: FONT.serif, fontSize: 30, lineHeight: 34, marginTop: 12 },
   small: { fontSize: 13 },
-  card: { padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
-  action: { fontSize: 28, fontWeight: '700' },
+  card: { padding: 16, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, gap: 4 },
+  action: { fontFamily: FONT.serif, fontSize: 38, lineHeight: 40 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
   blockTitle: { fontSize: 15, fontWeight: '600' },
   blockPts: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },

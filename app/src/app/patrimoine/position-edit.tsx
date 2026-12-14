@@ -9,7 +9,7 @@ import {
 } from '@/lib/patrimoine';
 import { canEditPrice, mergePosition } from '@/lib/positions';
 import { money, parseAmount } from '@/lib/format';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { Chip, ErrorBox, Loading } from '@/components/ui';
 import { BackLink, CurrencyPicker, DangerLink, Field, PrimaryButton, currencySymbol } from '@/components/form';
 import { showAlert } from '@/lib/dialog';
@@ -310,7 +310,7 @@ function Screen({ title, children }: { title: string; children: React.ReactNode 
 const s = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 14 },
-  title: { fontSize: 26, fontWeight: '700' },
+  title: { fontFamily: FONT.serif, fontSize: 30, lineHeight: 34 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   name: { fontSize: 15, fontWeight: '600' },
   small: { fontSize: 13 },

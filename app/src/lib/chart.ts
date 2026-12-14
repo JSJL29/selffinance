@@ -74,7 +74,7 @@ export function variation(points: Point[]): { abs: number; pct: number | null; f
 
 const n = (v: number) => String(Math.round(v * 10) / 10);
 
-/** Tracé SVG ; un point sans valeur coupe le trait (trou, jamais un zéro). */
+/** Tracé SVG en segments droits ; un point sans valeur coupe le trait (trou, jamais un zéro). */
 export function linePath(points: { x: number; y: number | null }[]): string {
   const parts: string[] = [];
   let pen = false;
@@ -93,4 +93,47 @@ export function nearestIndex(xs: number[], x: number): number {
     if (best < 0 || Math.abs(xs[i] - x) < Math.abs(xs[best] - x)) best = i;
   }
   return best;
+}
+
+/** Suite de points consécutifs connus : un trou coupe le trait, il ne le relie pas. */
+export function runs(points: { x: number; y: number | null }[]): { x: number; y: number }[][] {
+  const out: { x: number; y: number }[][] = [];
+  let cur: { x: number; y: number }[] = [];
+  for (const p of points) {
+    if (p.y == null || !Number.isFinite(p.y)) {
+      if (cur.length) out.push(cur);
+      cur = [];
+    } else cur.push({ x: p.x, y: p.y });
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+const f1 = (v: number) => Math.round(v * 10) / 10;
+
+/** Tracé lissé (Catmull-Rom converti en Bézier cubique) ; les trous restent des trous. */
+export function smoothPath(points: { x: number; y: number | null }[]): string {
+  return runs(points).map((run) => {
+    if (run.length === 1) return `M${f1(run[0].x)} ${f1(run[0].y)} L${f1(run[0].x + 0.1)} ${f1(run[0].y)}`;
+    let d = `M${f1(run[0].x)} ${f1(run[0].y)}`;
+    for (let i = 0; i < run.length - 1; i++) {
+      const p0 = run[i - 1] ?? run[i];
+      const p1 = run[i];
+      const p2 = run[i + 1];
+      const p3 = run[i + 2] ?? p2;
+      d += ` C${f1(p1.x + (p2.x - p0.x) / 6)} ${f1(p1.y + (p2.y - p0.y) / 6)}`
+        + ` ${f1(p2.x - (p3.x - p1.x) / 6)} ${f1(p2.y - (p3.y - p1.y) / 6)} ${f1(p2.x)} ${f1(p2.y)}`;
+    }
+    return d;
+  }).join(' ');
+}
+
+/** Même tracé, refermé sur une ligne de base : la surface à remplir sous la courbe. */
+export function smoothArea(points: { x: number; y: number | null }[], baseline: number): string {
+  return runs(points).filter((r) => r.length > 1).map((run) => {
+    const top = smoothPath(run);
+    const first = run[0];
+    const last = run[run.length - 1];
+    return `${top} L${f1(last.x)} ${f1(baseline)} L${f1(first.x)} ${f1(baseline)} Z`;
+  }).join(' ');
 }

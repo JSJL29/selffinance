@@ -43,6 +43,13 @@ export default function Analysis() {
           <Text style={[s.small, { color: t.text }]}>
             {VERDICT_LABEL[result.verdict]}{result.score != null ? ` · score ${result.score > 0 ? '+' : ''}${result.score}` : ''}
           </Text>
+          {result.plan.target != null && (
+            <Text style={[s.small, { color: t.text, fontWeight: '600' }]}>
+              Cible : {pct(result.plan.target).replace('+', '')} de la poche actions
+              {result.plan.delta != null && ` · ${result.plan.delta >= 0 ? 'à acheter' : 'à vendre'} ${money(Math.abs(result.plan.delta))}`}
+            </Text>
+          )}
+          <Text style={[s.small, { color: t.muted }]}>Pourquoi : {result.plan.why}</Text>
           {result.caps.map((c) => <Text key={c} style={[s.small, { color: t.muted }]}>Plafond : {c}</Text>)}
           {result.flags.map((f) => <Text key={f} style={[s.small, { color: t.danger }]}>⚠ {f}</Text>)}
         </View>

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  type AnalysisData, accounts, actionFor, analyse, crashState, fscore, impliedGrowth, leveragedUnderlying, normIndustry,
-  perfVsIndex, redFlags, sectorOf, verdictOf,
+  type AnalysisData, type Block, accounts, actionFor, analyse, crashState, fscore, impliedGrowth, leveragedUnderlying, normIndustry,
+  perfVsIndex, planFor, redFlags, sectorOf, targetWeight, verdictOf,
 } from '../src/lib/analysis.ts';
 
 const DAY = 86400;
@@ -25,12 +25,44 @@ test('verdictOf : bandes du barème', () => {
   assert.deepEqual([6, 3, 2, -2, -3, -5, -6].map(verdictOf), [2, 1, 0, 0, -1, -1, -2]);
 });
 
-test('actionFor : détention et poids de la ligne', () => {
+test('actionFor : poids visé, zone morte et plafonds', () => {
   assert.equal(actionFor(2, { held: false, weight: null, leveraged: false }), 'Acheter');
-  assert.equal(actionFor(1, { held: true, weight: 0.03, leveraged: false }), 'Renforcer');
-  assert.equal(actionFor(1, { held: true, weight: 0.07, leveraged: false }), 'Garder');
-  assert.equal(actionFor(0, { held: true, weight: 0.12, leveraged: false }), 'Alléger');
+  assert.equal(actionFor(1, { held: false, weight: null, leveraged: false }), 'À surveiller');
+  assert.equal(actionFor(1, { held: true, weight: 0.03, leveraged: false }), 'Renforcer'); // cible 5 %, zone morte 1 pt
+  assert.equal(actionFor(1, { held: true, weight: 0.045, leveraged: false }), 'Garder'); // dans la zone morte
+  assert.equal(actionFor(1, { held: true, weight: 0.07, leveraged: false }), 'Alléger'); // au-dessus de la cible
+  assert.equal(actionFor(0, { held: true, weight: 0.12, leveraged: false }), 'Alléger'); // plafond de concentration 10 %
+  assert.equal(actionFor(0, { held: true, weight: 0.04, leveraged: false }), 'Garder'); // neutre : on conserve
+  assert.equal(actionFor(-1, { held: true, weight: 0.01, leveraged: false }), 'Alléger'); // défavorable : on ramène à 0
   assert.equal(actionFor(-2, { held: true, weight: 0.01, leveraged: false }), 'Vendre');
+});
+
+test('targetWeight : dimensionnement 1/σ et plafonds', () => {
+  assert.equal(targetWeight(2, 0.2), 0.08); // σ = référence → poids de base
+  assert.ok(targetWeight(2, 0.1)! >= 0.1); // faible vol → ×1,5, plafonné à 10 %
+  assert.ok(Math.abs(targetWeight(2, 0.4)! - 0.04) < 1e-9); // forte vol → ×0,5
+  assert.equal(targetWeight(2, 0.6, { flags: 2 }), 0); // plusieurs drapeaux rouges → plus de ligne
+  assert.equal(targetWeight(0, 0.2), null); // verdict neutre : pas de cible, on conserve
+});
+
+test('planFor : montant = (cible − poids) × poche, et « pourquoi » explicite', () => {
+  const h = { held: true, weight: 0.03, leveraged: false, value: 3000, pocket: 100000 };
+  const blocks = [{ key: 'V', label: 'Valorisation', points: 3, min: -3, max: 3, signals: [] }] as Block[];
+  const p = planFor('Renforcer', 2, 8, blocks, [], [], h, 0.08);
+  assert.equal(p.target, 0.08);
+  assert.ok(Math.abs(p.delta! - 5000) < 1e-9);
+  assert.match(p.why, /valorisation/i);
+  const sell = planFor('Vendre', -2, -8, blocks, ['Dette nette lourde'], ['Plusieurs drapeaux rouges.'], h, 0);
+  assert.equal(sell.delta, -3000);
+  assert.match(sell.why, /drapeau rouge/);
+});
+
+test('ETF à levier : sous-jacent favorable et ligne sous la cible → Renforcer ; jamais ouvert', () => {
+  const up = series(400, (i) => 100 * 1.001 ** i * (1 + 0.01 * Math.sin(i * 1.7)));
+  const d = data({ type: 'ETF', underlying: { symbol: '^NDX', prices: up } });
+  assert.equal(analyse(d, { held: true, weight: 0.03, leveraged: true }).action, 'Renforcer');
+  assert.equal(analyse(d, { held: false, weight: null, leveraged: true }).action, 'Aucune action');
+  assert.equal(analyse(d, { held: true, weight: 0.2, leveraged: true }).action, 'Alléger'); // > 1,5 × la cible
 });
 
 test('impliedGrowth retrouve la croissance qui a servi à construire la valeur', () => {

@@ -187,7 +187,7 @@ function Balance({ value }: { value: number | null }) {
   const t = useTheme();
   const animated = useAnimatedNumber(value);
   return (
-    <Text style={[TEXT.display, { color: t.text, marginTop: 14 }]} numberOfLines={1} adjustsFontSizeToFit>
+    <Text style={[TEXT.display, { color: t.text, marginTop: 14, fontVariant: ['tabular-nums'] }]} numberOfLines={1} adjustsFontSizeToFit>
       {animated == null ? '— €' : money(animated)}
     </Text>
   );
@@ -259,7 +259,7 @@ function OperationLine({ o, onDeleted }: { o: Operation; onDeleted: () => Promis
   }
 
   return (
-    <Press onLongPress={remove} accessibilityHint="Appui long pour supprimer">
+    <Press onLongPress={remove} delayLongPress={400} accessibilityHint="Appui long pour supprimer">
       {(pressed) => (
         <View style={[s.position, { backgroundColor: pressed && o.source === 'manual' ? t.surfaceAlt : 'transparent' }]}>
           <Tile name={buy ? 'arrow-down' : sell ? 'arrow-up' : 'cash-outline'}
@@ -268,7 +268,7 @@ function OperationLine({ o, onDeleted }: { o: Operation; onDeleted: () => Promis
             <Text style={[TEXT.bodyMedium, { color: t.text }]} numberOfLines={1}>{title}</Text>
             {!!detail && <Text style={[TEXT.small, { color: t.muted, marginTop: 1 }]} numberOfLines={1}>{detail}</Text>}
             <Text style={[TEXT.micro, { color: t.faint, marginTop: 2 }]}>
-              {frDate(o.date)}{o.source === 'ibkr' ? ` · IBKR${o.provisional ? ' · provisoire' : ''}` : ''}
+              {frDate(o.date)}{o.source === 'ibkr' ? ` · IBKR${o.provisional ? ' · provisoire' : ''}` : ' · appui long pour supprimer'}
             </Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
@@ -357,7 +357,7 @@ function PositionLine({ p, readOnly }: { p: PositionRow; readOnly?: boolean }) {
         <View style={[s.position, { backgroundColor: pressed ? t.surfaceAlt : 'transparent' }]}>
           <Tile name="analytics-outline" color={t.accent} size={34} />
           <View style={[s.grow, { marginLeft: 12 }]}>
-            <Text style={[TEXT.bodyMedium, { color: t.text }]} numberOfLines={1}>{p.instrument_name}</Text>
+            <Text style={[TEXT.bodyMedium, { color: t.text }]} numberOfLines={2}>{p.instrument_name}</Text>
             {!!p.isin && (
               <Text style={[TEXT.micro, { color: t.faint, fontVariant: ['tabular-nums'] }]} numberOfLines={1} selectable>
                 ISIN {p.isin}

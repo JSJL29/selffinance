@@ -42,6 +42,7 @@ export default function Patrimoine() {
 
   // Historique (photo de 22 h) : comptes non masqués aujourd'hui, comme le total affiché.
   const [period, setPeriod] = useState<Period>('3M');
+  const [quoting, setQuoting] = useState(false);
   const history = useLoad(() => fetchWealthHistory(periodStart(period, isoDay(new Date()))), [period], `wealth:${period}`);
   const sp500 = useLoad(fetchSp500Eur, [], 'sp500eur');
   // Bourse : sans comptes bancaires ni épargne (livrets) ; S&P 500 : les placements comparés à l'indice.
@@ -62,7 +63,9 @@ export default function Patrimoine() {
   if ((!bank.data && !bank.error) || (!manual.data && !manual.error)) return <Loading />;
 
   const refresh = async () => {
+    setQuoting(true);
     await refreshHeldQuotes().catch(() => undefined); // cours en direct ; en cas d'échec on garde les derniers
+    setQuoting(false);
     await Promise.all([bank.refresh(), manual.refresh(), quotedAt.refresh(), history.refresh()]);
   };
 
@@ -71,7 +74,7 @@ export default function Patrimoine() {
       <ScrollView
         contentContainerStyle={s.content}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={bank.refreshing || manual.refreshing} onRefresh={refresh} tintColor={t.accent} colors={[t.accent]} progressBackgroundColor={t.card} />}
+        refreshControl={<RefreshControl refreshing={quoting || bank.refreshing || manual.refreshing} onRefresh={refresh} tintColor={t.accent} colors={[t.accent]} progressBackgroundColor={t.card} />}
       >
         <Reveal>
           <View style={s.header}>
@@ -171,7 +174,7 @@ function WealthHero({ nw, change, period }: {
   return (
     <HeroCard style={{ marginHorizontal: 20 }} padding={22}>
       <Text style={[TEXT.label, { color: t.heroMuted }]}>Patrimoine total</Text>
-      <Text style={[TEXT.display, { color: t.heroText, marginTop: 6 }]} numberOfLines={1} adjustsFontSizeToFit>
+      <Text style={[TEXT.display, { color: t.heroText, marginTop: 6, fontVariant: ['tabular-nums'] }]} numberOfLines={1} adjustsFontSizeToFit>
         {money(animated ?? nw.total)}
       </Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 20 }}>

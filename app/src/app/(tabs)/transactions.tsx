@@ -140,6 +140,8 @@ export default function Transactions() {
         sections={sections}
         keyExtractor={itemKey}
         stickySectionHeadersEnabled
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={t.accent} colors={[t.accent]} progressBackgroundColor={t.card} />}
         ListHeaderComponent={
           <View>
@@ -148,7 +150,12 @@ export default function Transactions() {
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Text style={[TEXT.label, { color: t.faint }]}>Transactions</Text>
                   <View style={s.grow} />
-                  <Press onPress={toggleHide} accessibilityLabel={hideInternal ? 'Afficher les virements internes' : 'Masquer les virements internes'}>
+                  <Press
+                    onPress={toggleHide} hitSlop={8}
+                    accessibilityLabel={hideInternal ? 'Afficher les virements internes' : 'Masquer les virements internes'}
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: hideInternal }}
+                  >
                     <View style={[s.eye, { borderColor: hideInternal ? t.accentBorder : t.border, backgroundColor: hideInternal ? t.accentSoft : 'transparent' }]}>
                       <Ionicons name={hideInternal ? 'eye-off-outline' : 'eye-outline'} size={14} color={hideInternal ? t.accent : t.muted} />
                       <Text style={[TEXT.micro, { color: hideInternal ? t.accent : t.muted }]}>

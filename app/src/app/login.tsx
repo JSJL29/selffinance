@@ -41,7 +41,7 @@ export default function Login() {
 
             <Reveal delay={80}>
               <Text style={[TEXT.h1, { color: '#F8F5EF', fontSize: 38, lineHeight: 42 }]}>SelfFinance</Text>
-              <Text style={[TEXT.body, { color: 'rgba(248,245,239,0.62)', marginTop: 6, fontSize: 16 }]}>
+              <Text style={[TEXT.serifItalic, { color: 'rgba(248,245,239,0.66)', marginTop: 6 }]}>
                 Tout ton argent, en un regard.
               </Text>
             </Reveal>

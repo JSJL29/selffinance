@@ -195,7 +195,7 @@ function TotalHero({ total, change, values, lastSync, missing, onDone }: {
           <Text style={[TEXT.small, { color: t.heroMuted }]} numberOfLines={1}>
             Mis à jour {ago(lastSync)}
           </Text>
-          <Text style={[TEXT.micro, { color: 'rgba(248,245,239,0.44)', marginTop: 2, fontSize: 10.5 }]} numberOfLines={1}>
+          <Text style={[TEXT.micro, { color: 'rgba(248,245,239,0.56)', marginTop: 2, fontSize: 10.5 }]} numberOfLines={1}>
             {missing > 0 ? `${missing} solde${missing > 1 ? 's' : ''} à saisir · ${caption}` : caption}
           </Text>
         </View>

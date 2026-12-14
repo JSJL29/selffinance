@@ -1,7 +1,7 @@
 // Courbe de l'historique (react-native-svg). Toute la géométrie vient de src/lib/chart.ts (testé).
 import { useId, useMemo, useState } from 'react';
 import { type GestureResponderEvent, PanResponder, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, ClipPath, Defs, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { chartState, nearestIndex, niceTicks, scale, smoothArea, smoothPath, tickLabel, variation, yDomain } from '@/lib/chart';
 import { ErrorBox } from '@/components/ui';
 import { Segmented, Skeleton } from '@/components/motion';
@@ -110,6 +110,9 @@ export function LineChart({ series, height = 176, loading = false, error = null,
                 <Stop offset="0.62" stopColor={t.chart} stopOpacity="0.09" />
                 <Stop offset="1" stopColor={t.chart} stopOpacity="0" />
               </LinearGradient>
+              <ClipPath id={`c${uid}`}>
+                <Rect x={PAD.left} y={PAD.top} width={Math.max(width - PAD.left - PAD.right, 1)} height={height - PAD.top - PAD.bottom} />
+              </ClipPath>
             </Defs>
             {geo.ticks.map((v) => (
               <Line key={`g${v}`} x1={PAD.left} x2={width - PAD.right} y1={geo.y(v)} y2={geo.y(v)}
@@ -120,12 +123,13 @@ export function LineChart({ series, height = 176, loading = false, error = null,
                 {geo.labels[i]}
               </SvgText>
             ))}
-            <Path d={smoothArea(geo.paths[0] ?? [], height - PAD.bottom)} fill={`url(#a${uid})`} />
+            <Path d={smoothArea(geo.paths[0] ?? [], height - PAD.bottom)} fill={`url(#a${uid})`} clipPath={`url(#c${uid})`} />
             {geo.paths.map((pts, i) => (
               <Path
                 key={series[i].label} d={smoothPath(pts)} fill="none" stroke={lineColors[i % lineColors.length]}
                 strokeWidth={i === 0 ? 2.2 : 1.6} strokeLinecap="round" strokeLinejoin="round"
                 strokeDasharray={series[i].dashed ? '4 4' : undefined}
+                clipPath={i > 0 ? `url(#c${uid})` : undefined}
                 opacity={i === 0 ? 1 : 0.55}
               />
             ))}

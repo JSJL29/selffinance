@@ -5,7 +5,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, t
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
-import { HERO, RADIUS, TEXT, useTheme, type Theme } from '@/lib/theme';
+import { HERO, RADIUS, TEXT, useTheme } from '@/lib/theme';
 import { money, pct } from '@/lib/format';
 import { SlideUp } from '@/components/motion';
 
@@ -103,16 +103,10 @@ export function InkBackdrop({ children, style }: { children: ReactNode; style?: 
   );
 }
 
-/** Fine ligne lumineuse au bord d'une carte d'encre. */
-export function HeroEdge({ style }: { style?: StyleProp<ViewStyle> }) {
-  return <View pointerEvents="none" style={[{ position: 'absolute', top: 0, left: 18, right: 18, height: StyleSheet.hairlineWidth, backgroundColor: 'rgba(255,255,255,0.14)' }, style]} />;
-}
-
 /** Étincelle : la forme d'une série, sans axes ni libellés (héros, cartes de compte). */
-export function Sparkline({ values, width = 120, height = 36, color, fill = true, strokeWidth = 1.8 }: {
+export function Sparkline({ values, width = 120, height = 36, color, fill = false, strokeWidth = 2 }: {
   values: number[]; width?: number; height?: number; color: string; fill?: boolean; strokeWidth?: number;
 }) {
-  const t = useTheme();
   const id = svgId('sp', useId());
   const known = values.filter((v) => Number.isFinite(v));
   if (known.length < 2) return <View style={{ width, height }} />;
@@ -135,7 +129,6 @@ export function Sparkline({ values, width = 120, height = 36, color, fill = true
       </Defs>
       {fill && <Path d={`${d} L${width - 3} ${height} L3 ${height} Z`} fill={`url(#${id})`} />}
       <Path d={d} fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" />
-      {!fill && <Path d={d} fill="none" stroke={t.scheme === 'dark' ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.3)'} />}
     </Svg>
   );
 }
@@ -290,7 +283,7 @@ export function Sheet({ visible, onClose, children, title, maxHeight = '86%' }: 
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1 }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: t.overlay }]} onPress={onClose} accessibilityLabel="Fermer" />
-        <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', pointerEvents: 'box-none' }}>
           <SlideUp style={{
             backgroundColor: t.card, borderTopLeftRadius: RADIUS.xl, borderTopRightRadius: RADIUS.xl,
             borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border, maxHeight,
@@ -340,20 +333,7 @@ export function SheetRow({ label, sub, icon, color, on, onPress, onRemove, remov
   );
 }
 
-/** Grand nombre héros (serif, chiffres tabulaires). */
-export function HeroAmount({ value, color, style, size = 'display' }: {
-  value: string; color?: string; style?: StyleProp<ViewStyle>; size?: 'display' | 'displaySmall';
-}) {
-  const t = useTheme();
-  return <Text style={[TEXT[size], { color: color ?? t.heroText, fontVariant: ['tabular-nums'] }, style]}>{value}</Text>;
-}
-
 const st = StyleSheet.create({
   delta: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: RADIUS.pill, alignSelf: 'flex-start' },
   section: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 26, paddingBottom: 10 },
 });
-
-/** Palette d'accent pour les graphiques, dérivée du thème. */
-export function chartColors(t: Theme) {
-  return { line: t.chart, soft: t.chartSoft, grid: t.hairline, axis: t.faint };
-}

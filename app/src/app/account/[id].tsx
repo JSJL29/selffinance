@@ -144,7 +144,7 @@ function Balance({ amount }: { amount: number | null }) {
   const t = useTheme();
   const animated = useAnimatedNumber(amount);
   return (
-    <Text style={[TEXT.display, { color: t.text, marginTop: 20 }]} numberOfLines={1} adjustsFontSizeToFit>
+    <Text style={[TEXT.display, { color: t.text, marginTop: 20, fontVariant: ['tabular-nums'] }]} numberOfLines={1} adjustsFontSizeToFit>
       {animated == null ? '— €' : money(animated)}
     </Text>
   );

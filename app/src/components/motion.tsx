@@ -47,16 +47,20 @@ export function Reveal({ children, delay = 0, distance = 10, style }: {
  * Zone cliquable : le fond s'éclaircit à l'appui (pas de ressort sur les listes, pour rester fluide
  * avec 500 lignes). `children` peut être une fonction pour connaître l'état appuyé.
  */
-export function Press({ children, onPress, onLongPress, style, disabled, accessibilityLabel, accessibilityHint, accessibilityRole = 'button' }: {
+export function Press({ children, onPress, onLongPress, style, disabled, accessibilityLabel, accessibilityHint, accessibilityRole = 'button', accessibilityState, hitSlop, delayLongPress }: {
   children: React.ReactNode | ((pressed: boolean) => React.ReactNode);
   onPress?: () => void; onLongPress?: () => void; style?: StyleProp<ViewStyle>; disabled?: boolean;
-  accessibilityLabel?: string; accessibilityHint?: string; accessibilityRole?: 'button' | 'link' | 'none';
+  accessibilityLabel?: string; accessibilityHint?: string; accessibilityRole?: 'button' | 'link' | 'none' | 'switch';
+  accessibilityState?: { disabled?: boolean; checked?: boolean; selected?: boolean };
+  hitSlop?: number; delayLongPress?: number;
 }) {
   return (
     <Pressable
       onPress={onPress} onLongPress={onLongPress} disabled={disabled}
+      hitSlop={hitSlop} delayLongPress={delayLongPress}
       accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint}
-      accessibilityRole={accessibilityRole} accessibilityState={disabled ? { disabled: true } : undefined}
+      accessibilityRole={accessibilityRole}
+      accessibilityState={disabled ? { ...accessibilityState, disabled: true } : accessibilityState}
       style={({ pressed }) => [style, disabled ? { opacity: 0.45 } : null]}
     >
       {(state) => (typeof children === 'function' ? children(state.pressed) : children)}
@@ -97,8 +101,8 @@ const easeOutCubic = (x: number) => 1 - (1 - x) ** 3;
  */
 export function useAnimatedNumber(target: number | null, duration = 750): number | null {
   const reduce = useReduceMotion();
-  const [shown, setShown] = useState(target);
-  const from = useRef(target ?? 0);
+  const [shown, setShown] = useState<number | null>(target == null ? null : 0);
+  const from = useRef(0);
   const raf = useRef<number | null>(null);
 
   useEffect(() => {
@@ -147,20 +151,6 @@ export function Skeleton({ width, height = 14, radius = 8, style, delay = 0 }: {
     return () => loop.stop();
   }, [v, reduce, delay]);
   return <Animated.View style={[{ width, height, borderRadius: radius, backgroundColor: '#8A8A8A', opacity: v }, style]} />;
-}
-
-/** Effet de fondu croisé quand le contenu est remplacé (ex. changement de mois). */
-export function FadeSwap({ children, trigger, style }: { children: React.ReactNode; trigger: string | number; style?: StyleProp<ViewStyle> }) {
-  const reduce = useReduceMotion();
-  const [v] = useState(() => new Animated.Value(1));
-  const first = useRef(true);
-  useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    if (reduce) return;
-    v.setValue(0.35);
-    Animated.timing(v, { toValue: 1, duration: 260, easing: Easing.out(Easing.quad), ...NATIVE }).start();
-  }, [trigger, v, reduce]);
-  return <Animated.View style={[style, { opacity: v }]}>{children}</Animated.View>;
 }
 
 /** Contrôle segmenté avec pastille qui glisse (périodes, modes d'affichage). */
@@ -252,6 +242,8 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
     <Press
       onPress={() => onChange(!value)}
       accessibilityLabel={label}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
       style={{ width: 48, height: 29, borderRadius: 15, padding: 3, justifyContent: 'center',
         backgroundColor: value ? t.accent : t.scheme === 'dark' ? t.sunken : t.border }}
     >

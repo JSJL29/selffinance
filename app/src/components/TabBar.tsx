@@ -27,7 +27,7 @@ export function TabBar({ state, navigateToTab }: TabBarProps) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 10), backgroundColor: 'transparent' }}>
+    <View style={{ paddingHorizontal: 12, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 10), backgroundColor: 'transparent' }}>
       <View style={[s.bar, {
         backgroundColor: t.scheme === 'dark' ? t.surfaceAlt : t.card,
         borderColor: t.scheme === 'dark' ? t.border : t.hairline,
@@ -78,15 +78,16 @@ function TabItem({ focused, label, icon, onPress, accent, accentSoft, border, mu
       <Animated.View style={[s.pill, {
         backgroundColor: focused ? accentSoft : 'rgba(0,0,0,0)',
         borderColor: focused ? border : 'rgba(0,0,0,0)',
-        paddingHorizontal: v.interpolate({ inputRange: [0, 1], outputRange: [8, 13] }),
+        paddingHorizontal: v.interpolate({ inputRange: [0, 1], outputRange: [7, 10] }),
       }]}>
         <Ionicons name={icon} size={19} color={focused ? accent : muted} />
         <Animated.View style={{
-          maxWidth: v.interpolate({ inputRange: [0, 1], outputRange: [0, 110] }),
+          maxWidth: v.interpolate({ inputRange: [0, 1], outputRange: [0, 76] }),
           opacity: v,
           overflow: 'hidden',
+          flexShrink: 1,
         }}>
-          <Text numberOfLines={1} style={[TEXT.smallMedium, { color: accent, fontSize: 12, marginLeft: 6 }]}>{label}</Text>
+          <Text numberOfLines={1} style={[TEXT.smallMedium, { color: accent, fontSize: 11.5, marginLeft: 5 }]}>{label}</Text>
         </Animated.View>
       </Animated.View>
     </Pressable>
@@ -102,6 +103,6 @@ const s = StyleSheet.create({
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', height: H },
   pill: {
     flexDirection: 'row', alignItems: 'center', height: 40, borderRadius: RADIUS.pill,
-    borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth, justifyContent: 'center', maxWidth: '100%',
   },
 });

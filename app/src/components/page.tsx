@@ -1,7 +1,7 @@
 // Ossature des écrans secondaires : barre de retour discrète, titre serif, sous-titre.
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { router, type Href } from 'expo-router';
+import type { Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { TEXT, useTheme } from '@/lib/theme';
 import { goBack } from '@/lib/nav';
@@ -56,19 +56,6 @@ export function IconCircle({ icon, onPress, label, color }: {
     </Press>
   );
 }
-
-/** Lien texte discret. */
-export function TextLink({ label, onPress, color }: { label: string; onPress: () => void; color?: string }) {
-  const t = useTheme();
-  return (
-    <Press onPress={onPress} accessibilityRole="link">
-      <Text style={[TEXT.smallMedium, { color: color ?? t.accent }]}>{label}</Text>
-    </Press>
-  );
-}
-
-/** Ouvre un écran et remplace l'historique pour que le retour ne repasse pas par un formulaire. */
-export const openScreen = (href: Href) => router.push(href);
 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 20, paddingTop: 10 },

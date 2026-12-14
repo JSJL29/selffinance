@@ -20,6 +20,8 @@ export const TEXT = {
   /** Titre d'écran. */
   h1: { fontFamily: FONT.serif, fontSize: 32, lineHeight: 36, letterSpacing: -0.2 },
   h2: { fontFamily: FONT.serif, fontSize: 26, lineHeight: 30 },
+  /** Accroche en italique, pour une phrase de marque. */
+  serifItalic: { fontFamily: FONT.serifItalic, fontSize: 19, lineHeight: 26 },
   /** Titre de bloc / de carte. */
   title: { fontFamily: FONT.semibold, fontSize: 16, lineHeight: 21, letterSpacing: -0.1 },
   body: { fontFamily: FONT.regular, fontSize: 15, lineHeight: 21 },
@@ -36,8 +38,6 @@ export const TEXT = {
 
 export const SPACE = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28, xxxl: 36 } as const;
 export const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26, pill: 999 } as const;
-/** Hauteur utile du pouce au-dessus de la barre d'onglets flottante. */
-export const TAB_BAR_HEIGHT = 66;
 
 const light = {
   scheme: 'light' as const,

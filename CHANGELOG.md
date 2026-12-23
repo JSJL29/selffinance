@@ -3,6 +3,18 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.4.0 (mise à jour du 23/12/2026)
+
+- **Analyse des titres : un plan d'ordres à suivre.** En haut de l'écran, ce qu'il faut vendre puis acheter, dans l'ordre, avec les montants. Les achats s'arrêtent à l'argent disponible, compte par compte (le liquide d'un PEA ne paie pas un achat sur un CTO), ventes comprises et impôt mis de côté. Le reste attend dans « Quand tu auras des liquidités ».
+- **Des conseils qui ne se contredisent plus.** Chaque note donne une fourchette de taille : dessous on renforce, au-dessus on allège, dedans on garde. Un titre bien noté ne s'allège plus que s'il pèse trop lourd (plus de 10 % de tes comptes titres pour une action), et « Alléger » ne vend plus jamais toute la ligne. Un titre mal noté mais petit se garde ; un fonds diversifié (monde, S&P 500, fonds prudent) ne s'allège jamais pour une mauvaise passe.
+- **Des conseils plus stables.** Le verdict ne change que si l'écart est net ou s'il tient deux semaines : 2 à 3 fois par an et par action, au lieu de 9.
+- **Valorisation rétablie.** Yahoo ne donne plus le chiffre d'affaires, l'EBITDA, le nombre d'actions ni le BPA dans les comptes : aucune action n'avait plus de note de valorisation. Ces postes viennent maintenant de champs voisins. Comptes dans une autre devise que le cours (TotalEnergies, Alibaba) : jugés sur le P/E seul.
+- **Une exposition = une ligne** : le même titre dans deux comptes, ou deux ETF du même indice, sont pesés ensemble.
+- **Cours corrigés** : un ETF dont Yahoo change l'échelle du jour au lendemain n'est plus vu comme un krach.
+- **Écrans** : la note en une phrase, la taille de ta ligne dans sa fourchette, le compte où passer l'ordre, l'impôt estimé d'une vente. Revenir à la liste ne relance plus toutes les analyses (tirer vers le bas pour les refaire).
+- **À faire** : `npx supabase functions deploy quotes --use-api` (comptes complétés : note de qualité entière, sociétés déficitaires valorisées). APK : mise à jour automatique.
+- Action manuelle : aucune.
+
 ## 1.4.0 — 14/12/2026
 
 Refonte visuelle complète : le langage « Encre ».

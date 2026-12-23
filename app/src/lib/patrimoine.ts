@@ -3,7 +3,9 @@ import { supabase } from './supabase';
 import { functionError } from './data';
 import { isoDay } from './format';
 import { fetchAllPages, type SnapshotRow } from './history';
-import { type AnalysisData, type Holding, leveragedUnderlying } from './analysis';
+import { type Analysis, type AnalysisData, type PerfRow, analyse, leveragedUnderlying, perfVsIndex, repair, trackedIndex } from './analysis';
+import { type Decision, MIN_ORDER, decide } from './decision';
+import { type Account, type Line, type Plan, groupLines, planOrders } from './plan';
 
 /**
  * Photos quotidiennes du patrimoine depuis `from` (« AAAA-MM-JJ »), ou tout l'historique si null.
@@ -259,28 +261,108 @@ export async function refreshQuotes(ids: string[]) {
 /** Titres que l'écran d'analyse sait noter. */
 export const canAnalyse = (p: Pick<PositionRow, 'type'>) => p.type === 'stock' || p.type === 'etf' || p.type === 'fund';
 
-/**
- * Données de l'analyse d'une position : cotation Yahoo, poids dans la poche actions (titres, ETF, fonds)
- * et données brutes (`quotes/analysis`) ; la note est calculée dans l'app (src/lib/analysis.ts).
- */
-export async function fetchAnalysisInputs(positionId: string) {
-  const p = await fetchPosition(positionId);
-  const { data: inst, error } = await supabase.from('instruments')
-    .select('price_source, source_symbol, quote_symbol').eq('id', p.instrument_id).single();
+/** Lignes à noter et argent disponible, tous comptes titres confondus. */
+export type Pocket = {
+  lines: Line[];
+  accounts: Account[];
+  /** Titres analysables + liquidités de leurs comptes, en € : la base des poids. Acheter ou vendre ne la change pas. */
+  base: number;
+  /** Impôt sur les plus-values d'un CTO. */
+  taxRate: number;
+};
+
+/** Comptes dont les liquidités servent à acheter des titres. */
+const TRADING: Envelope[] = ['pea', 'pea_pme', 'cto'];
+
+/** Cotation Yahoo d'un titre : la sienne, ou celle trouvée pour un titre IBKR. */
+const yahooSymbol = (i: { price_source: string; source_symbol: string | null; quote_symbol: string | null } | undefined) =>
+  (i?.price_source === 'yahoo' ? i.source_symbol : i?.quote_symbol) || null;
+
+export async function fetchPocket(): Promise<Pocket> {
+  const [{ data, error }, all, tax] = await Promise.all([
+    supabase.from('position_view').select('id, account_id, instrument_id, instrument_name, type, quantity, value_eur, pnl_eur').gt('quantity', 0),
+    fetchManualAccounts(),
+    fetchTaxSettings(new Date().getFullYear()),
+  ]);
   if (error) throw error;
-  const symbol = inst.price_source === 'yahoo' ? inst.source_symbol : inst.quote_symbol;
-  if (!symbol) throw new Error('Pas de cotation Yahoo pour ce titre : analyse impossible.');
-  const { data: all, error: e2 } = await supabase.from('position_view').select('instrument_id, type, value_eur').neq('quantity', 0);
+  const rows = (data ?? []).map((r) => nums<PositionRow>(r, POSITION_NUMS)).filter(canAnalyse);
+  const { data: inst, error: e2 } = await supabase.from('instruments').select('id, price_source, source_symbol, quote_symbol')
+    .in('id', [...new Set(rows.map((r) => r.instrument_id))]);
   if (e2) throw e2;
-  const pocket = (all ?? []).filter((r) => canAnalyse(r as PositionRow));
-  const total = pocket.reduce((s, r) => s + Number(r.value_eur ?? 0), 0);
-  const mine = pocket.filter((r) => r.instrument_id === p.instrument_id).reduce((s, r) => s + Number(r.value_eur ?? 0), 0);
-  const lev = leveragedUnderlying(p.instrument_name);
-  const q = `quotes/analysis?symbol=${encodeURIComponent(symbol)}${lev.underlying ? `&underlying=${encodeURIComponent(lev.underlying)}` : ''}`;
-  const { data, error: e3 } = await supabase.functions.invoke(q, { method: 'GET' });
-  if (e3) throw new Error(await functionError(e3));
-  const holding: Holding = { held: p.quantity !== 0, weight: total > 0 ? mine / total : null, leveraged: lev.leveraged, value: mine, pocket: total };
-  return { position: p, data: data as AnalysisData, holding };
+  const byId = new Map((inst ?? []).map((i) => [i.id as string, i]));
+  const lines = groupLines(rows.map((r) => ({
+    positionId: r.id, account: r.account_id, name: r.instrument_name, quantity: r.quantity, value: r.value_eur, pnl: r.pnl_eur,
+    symbol: yahooSymbol(byId.get(r.instrument_id)), index: r.type === 'stock' ? null : trackedIndex(r.instrument_name)?.index ?? null,
+    ...leveragedUnderlying(r.instrument_name),
+  })));
+  const held = new Set(rows.map((r) => r.account_id));
+  const accounts = all.filter((a) => held.has(a.id) || TRADING.includes(a.envelope))
+    .map((a) => ({ id: a.id, name: a.name, envelope: a.envelope, cash: a.cash_eur ?? 0 }));
+  const base = lines.reduce((t, l) => t + (l.value ?? 0), 0) + accounts.reduce((t, a) => t + a.cash, 0);
+  return { lines, accounts, base, taxRate: tax.pfu_rate };
+}
+
+/** Un titre noté : données, note et performance face au S&P 500. */
+export type Rated = { data: AnalysisData; rating: Analysis; perf: PerfRow[] };
+type Quoted = Pick<Line, 'symbol' | 'leveraged' | 'underlying'>;
+const RATED_MS = 15 * 60_000;
+// Notes gardées un quart d'heure : la liste et le détail montrent la même, et revenir en arrière ne relance pas
+// ~5 appels Yahoo par titre. `value` : la note une fois arrivée.
+const ratedCache = new Map<string, { at: number; result: Promise<Rated>; value?: Rated }>();
+const ratedPath = (l: Quoted) =>
+  `quotes/analysis?symbol=${encodeURIComponent(l.symbol ?? '')}${l.underlying ? `&underlying=${encodeURIComponent(l.underlying)}` : ''}`;
+
+/** Note d'une ligne : données brutes de `quotes/analysis`, calculs dans src/lib/analysis.ts. */
+export function fetchRated(line: Quoted): Promise<Rated> {
+  if (!line.symbol) return Promise.reject(new Error('Pas de cotation Yahoo pour ce titre : analyse impossible.'));
+  const path = ratedPath(line), hit = ratedCache.get(path);
+  if (hit && Date.now() - hit.at < RATED_MS) return hit.result;
+  const result = (async () => {
+    const { data: raw, error } = await supabase.functions.invoke(path, { method: 'GET' });
+    if (error) throw new Error(await functionError(error));
+    const data = repair(raw as AnalysisData);
+    return { data, rating: analyse(data, line.leveraged), perf: data.sp500 ? perfVsIndex(data.prices, data.sp500.prices) : [] };
+  })();
+  const entry: { at: number; result: Promise<Rated>; value?: Rated } = { at: Date.now(), result };
+  ratedCache.set(path, entry);
+  result.then((r) => { entry.value = r; }, () => { if (ratedCache.get(path) === entry) ratedCache.delete(path); }); // une erreur ne se garde pas
+  return result;
+}
+
+/** Oublie la note d'une ligne, ou toutes : la prochaine lecture ira la refaire. */
+export function forgetRatings(line?: Quoted) {
+  if (line) ratedCache.delete(ratedPath(line)); else ratedCache.clear();
+}
+
+/** Que faire de chaque ligne notée, et les ordres que les liquidités permettent de passer. */
+export function planPocket(pocket: Pocket, ratings: Map<string, Analysis>): { decisions: Map<string, Decision>; plan: Plan } {
+  const items = pocket.lines.flatMap((line) => {
+    const r = ratings.get(line.key);
+    return r ? [{ line, verdict: r.verdict, vol: r.vol, decision: decide(r, { held: true, value: line.value, base: pocket.base }) }] : [];
+  });
+  return {
+    decisions: new Map(items.map((x) => [x.line.key, x.decision])),
+    plan: planOrders(items, pocket.accounts, { taxRate: pocket.taxRate, minOrder: MIN_ORDER }),
+  };
+}
+
+/** Tout pour l'écran d'un titre. `line` : la ligne qui contient la position (null si elle est soldée). */
+export async function fetchAnalysisInputs(positionId: string) {
+  const [position, pocket] = await Promise.all([fetchPosition(positionId), fetchPocket()]);
+  const line = pocket.lines.find((l) => l.lots.some((x) => x.positionId === positionId)) ?? null;
+  let quoted: Quoted | null = line;
+  if (!quoted) {
+    const { data: inst, error } = await supabase.from('instruments').select('price_source, source_symbol, quote_symbol').eq('id', position.instrument_id).single();
+    if (error) throw error;
+    quoted = { symbol: yahooSymbol(inst), ...leveragedUnderlying(position.instrument_name) };
+  }
+  const mine = await fetchRated(quoted);
+  // Les autres lignes déjà notées comptent aussi : l'argent disponible va d'abord aux mieux notées, comme dans la liste.
+  const ratings = new Map(pocket.lines.flatMap((l) => {
+    const r = l === line ? mine : ratedCache.get(ratedPath(l))?.value;
+    return r ? [[l.key, r.rating] as const] : [];
+  }));
+  return { position, pocket, line, quoted, ratings, ...mine };
 }
 
 /** Clôtures du S&P 500 en euros, dividendes réinvestis (SXR8.DE), sur 5 ans : [date, valeur]. */
@@ -290,22 +372,6 @@ export async function fetchSp500Eur(): Promise<[string, number][]> {
   if (error) throw new Error(await functionError(error));
   const p = (data as AnalysisData).prices;
   return p.t.map((t, i) => [new Date(t * 1000).toISOString().slice(0, 10), p.c[i]]);
-}
-
-/** Titres analysables détenus, tous comptes confondus : une ligne par titre, valeur cumulée, la plus grosse en tête. */
-export async function fetchAnalysableHoldings() {
-  const { data, error } = await supabase.from('position_view')
-    .select('id, instrument_id, instrument_name, type, value_eur').neq('quantity', 0);
-  if (error) throw error;
-  const byInstrument = new Map<string, { positionId: string; name: string; value: number }>();
-  for (const r of data ?? []) {
-    if (!canAnalyse(r as PositionRow)) continue;
-    const cur = byInstrument.get(r.instrument_id);
-    const v = Number(r.value_eur ?? 0);
-    if (cur) cur.value += v;
-    else byInstrument.set(r.instrument_id, { positionId: r.id, name: r.instrument_name, value: v });
-  }
-  return [...byInstrument.values()].sort((a, b) => b.value - a.value);
 }
 
 /** Cours en direct de tous les titres détenus (Yahoo ; le serveur saute ceux de moins d'une minute). */

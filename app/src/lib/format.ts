@@ -9,6 +9,15 @@ export function money(n: number, currency = 'EUR', opts: { sign?: boolean } = {}
   return `${sign}${s} ${SYMBOLS[currency] ?? currency}`;
 }
 
+const nf0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+
+/** Montant indicatif, arrondi à la dizaine : « 1 230 € ». Pour une estimation, les centimes mentiraient. */
+export function euros(n: number, opts: { sign?: boolean } = {}): string {
+  const x = Math.round(Math.abs(n) / 10) * 10;
+  const sign = x === 0 ? '' : n < 0 ? '−' : opts.sign ? '+' : '';
+  return `${sign}${nf0.format(x).replace(/[\u202f\u00a0]/g, ' ')} €`;
+}
+
 /** Montant prêt à être saisi : « 2 140,50 » (sans devise ni signe). */
 export function amountInput(n: number): string {
   return nf.format(n).replace(/[\u202f\u00a0]/g, ' ');

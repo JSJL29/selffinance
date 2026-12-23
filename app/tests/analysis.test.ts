@@ -190,6 +190,7 @@ test('settle : le verdict ne bouge que si l’écart est net ou s’il tient deu
   assert.equal(settle([at(2), at(4)], true), 0); // semaine en cours : il faut deux points
   assert.equal(settle([at(2), at(5)], true), 1);
   assert.equal(settle([at(4), at(4), at(4, true)]), 0); // un garde-fou abaisse sans attendre…
+  assert.equal(settle([at(4), at(4), at(4, true)], true), 0); // … même avant la fin de la semaine…
   assert.equal(settle([at(4), at(4, true), at(5)]), 0); // … et se relâche en deux semaines
   assert.equal(settle([at(4), at(4, true), at(5), at(5)]), 1);
   assert.equal(settle([at(-8), at(8)]), 2); // un vrai retournement passe d'un coup

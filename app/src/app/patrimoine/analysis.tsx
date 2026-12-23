@@ -6,7 +6,7 @@ import { useLoad } from '@/lib/data';
 import { type Pocket, fetchAnalysisInputs, forgetRatings, planPocket } from '@/lib/patrimoine';
 import { type Analysis, type Block, type PerfRow, VERDICT_LABEL } from '@/lib/analysis';
 import { type Band, decide, share } from '@/lib/decision';
-import type { Line, Order } from '@/lib/plan';
+import { type Line, type Order, extraTax } from '@/lib/plan';
 import { HERO, TEXT, amountColor, useTheme } from '@/lib/theme';
 import { euros, money, pct } from '@/lib/format';
 import { ErrorBox, Loading } from '@/components/ui';
@@ -101,7 +101,7 @@ function Gauge({ band, weight }: { band: Band; weight: number }) {
         <Text style={[TEXT.micro, { color: t.heroText }]}>Ta ligne : {share(weight)}</Text>
         <Text style={[TEXT.micro, { color: HERO.glow }]}>Taille visée : {bandLabel(band)}</Text>
       </View>
-      <Text style={[TEXT.micro, { color: t.heroMuted, marginTop: 2 }]}>En part de tes comptes titres, liquidités comprises.</Text>
+      <Text style={[TEXT.micro, { color: t.heroMuted, marginTop: 2 }]}>En part de tous tes titres notés, liquidités comprises.</Text>
     </View>
   );
 }
@@ -111,6 +111,15 @@ const units = (q: number) => {
   return `≈ ${n} titre${q >= 2 ? 's' : ''}`;
 };
 
+/** Impôt d'une vente prise seule, en clair. `gain` : sa plus-value sur un CTO. */
+function taxNote(gain: number, { realized, taxRate }: Pocket): string {
+  if (gain <= -5) return `Moins-value d’environ ${euros(-gain)} : à déduire de tes plus-values.`;
+  if (gain < 5) return '';
+  const tax = extraTax(gain, realized, taxRate);
+  return `Plus-value d’environ ${euros(gain)} : ${tax === 0 ? 'tes pertes déjà réalisées la couvrent, pas d’impôt'
+    : tax < 5 ? 'presque pas d’impôt' : `au plus ${euros(tax)} d’impôt à prévoir`}.`;
+}
+
 /** Comment passer l'ordre, compte par compte ; l'impôt d'une vente est affiché mais ne change pas la décision. */
 function OrderCard({ order, line, pocket, alone }: { order: Order; line: Line; pocket: Pocket; alone: boolean }) {
   const t = useTheme();
@@ -118,8 +127,7 @@ function OrderCard({ order, line, pocket, alone }: { order: Order; line: Line; p
   const sell = order.kind === 'sell';
   const homes = [...new Set(line.lots.map((l) => l.account))].map((id) => account(id)?.name).filter(Boolean).join(' ni sur ');
   const notes = sell ? [
-    order.gain >= 5 ? `Plus-value d’environ ${euros(order.gain)} : au plus ${euros(order.gain * pocket.taxRate)} d’impôt à prévoir.`
-      : order.gain <= -5 ? `Moins-value d’environ ${euros(-order.gain)} : à déduire de tes plus-values.` : '',
+    taxNote(order.gain, pocket),
     order.parts.every((p) => account(p.account)?.envelope !== 'cto') ? 'Pas d’impôt tant que l’argent reste sur le compte.' : '',
   ] : [
     order.parts.length === 0 ? `Pas assez de liquidités sur ${homes} pour l’instant.`

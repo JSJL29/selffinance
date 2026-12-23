@@ -7,7 +7,7 @@ import type { Analysis } from './analysis';
 export type Action = 'Acheter' | 'Renforcer' | 'Garder' | 'Alléger' | 'Vendre' | 'À surveiller' | 'Éviter' | 'Aucune action';
 /** Ce que la décision retient de la note. */
 export type Rating = Pick<Analysis, 'grid' | 'verdict' | 'vol' | 'core' | 'flags' | 'caps'>;
-/** value : valeur de la ligne en € (null : cours manquant) ; base : titres et liquidités des comptes titres, en €. */
+/** value : valeur de la ligne en € (null : cours manquant) ; base : titres notés (assurance-vie comprise) et liquidités de leurs comptes, en €. */
 export type Holding = { held: boolean; value: number | null; base: number };
 /** Fourchette de taille, en part de la base (max = 1 : pas de plafond). */
 export type Band = { min: number; max: number };
@@ -57,7 +57,7 @@ export function decide(a: Rating, h: Holding): Decision {
     if (grid === 'leveraged') return say('Aucune action', 'L’app ne propose jamais d’ouvrir une position à levier.');
     // Ouvrir une ligne demande une meilleure note que la garder : moins d'allers-retours.
     if (v >= (grid === 'etf' ? 1 : 2)) {
-      return say('Acheter', `Assez bien noté pour ouvrir une ligne, jusqu’à ${share(band.min)} de tes comptes titres.`, band.min * h.base);
+      return say('Acheter', `Assez bien noté pour ouvrir une ligne, jusqu’à ${share(band.min)} de tes titres et liquidités.`, band.min * h.base);
     }
     if (v > 0) return say('À surveiller', 'Bien noté, mais pas assez pour ouvrir une nouvelle ligne.');
     return v < 0 ? say('Éviter', 'Mal noté : passe ton chemin.') : say('Aucune action', caps[0] ?? 'Rien qui justifie d’ouvrir une ligne.');

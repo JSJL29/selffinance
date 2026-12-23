@@ -1,7 +1,7 @@
 // Lancer : node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { type Account, type Holdable, type Line, type PlanItem, groupLines, planOrders, sellOrder } from '../src/lib/plan.ts';
+import { type Account, type Holdable, type Line, type PlanItem, extraTax, groupLines, planOrders, sellOrder } from '../src/lib/plan.ts';
 
 const PEA: Account = { id: 'pea', name: 'PEA', envelope: 'pea', cash: 0 };
 const CTO: Account = { id: 'cto', name: 'CTO', envelope: 'cto', cash: 0 };
@@ -12,7 +12,7 @@ const line = (key: string, ...lots: Partial<Holdable>[]): Line =>
   ({ ...groupLines((lots.length ? lots : [{}]).map((l) => pos({ symbol: key, ...l })))[0], key });
 const item = (l: Line, delta: number, verdict = 0, vol: number | null = 0.3): PlanItem =>
   ({ line: l, verdict, vol, decision: { action: delta > 0 ? 'Renforcer' : 'Alléger', band: { min: 0, max: 1 }, weight: 0.1, delta, why: '' } });
-const plan = (items: PlanItem[], accounts: Account[]) => planOrders(items, accounts, { taxRate: 0.3, minOrder: 100 });
+const plan = (items: PlanItem[], accounts: Account[], realized = 0) => planOrders(items, accounts, { taxRate: 0.3, minOrder: 100, realized });
 
 test('groupLines : un titre dans deux comptes, ou deux ETF du même indice, font une seule ligne', () => {
   const lines = groupLines([
@@ -63,6 +63,28 @@ test('l’impôt se garde sur le CTO seul, et sur la plus-value nette de toutes 
   assert.equal(p.orders.get('C')!.amount, 1000); // tout le produit du PEA est disponible
   assert.equal(p.orders.get('D')!.amount, 2000 - 90);
   assert.equal(p.cashAfter, 90); // il reste de quoi payer l'impôt, pas plus
+});
+
+test('l’impôt tient compte de ce qui est déjà réalisé dans l’année', () => {
+  const sale = [item(line('A', { account: 'cto', value: 1000, pnl: 400 }), -1000, -2)];
+  const after = [-1000, -400, -100, 0, 500].map((realized) => plan(sale, [CTO], realized));
+  assert.deepEqual(after.map((p) => [p.tax, p.yearGain]), [[0, -600], [0, 0], [90, 300], [120, 400], [120, 900]]);
+  // Une vente à perte efface une plus-value déjà réalisée : jamais d'impôt en plus, jamais d'impôt négatif à « garder ».
+  const loss = plan([item(line('B', { account: 'cto', value: 1000, pnl: -300 }), -1000, -2)], [CTO], 200);
+  assert.deepEqual([loss.tax, loss.yearGain], [0, -100]);
+  // Rien à dire de l'impôt quand rien ne se vend sur un CTO.
+  assert.equal(plan([item(line('C', { account: 'pea', value: 1000, pnl: 400 }), -1000, -2)], [PEA, CTO], -50).yearGain, null);
+  assert.equal(plan([], [CTO], -50).yearGain, null);
+});
+
+test('une perte déjà réalisée libère l’argent que l’impôt aurait retenu', () => {
+  const items = [item(line('A', { account: 'cto', value: 2000, pnl: 1000 }), -2000, -2), item(line('B', { account: 'cto', value: 500 }), 5000, 1)];
+  assert.equal(plan(items, [CTO]).buy, 1700);
+  assert.equal(plan(items, [CTO], -1000).buy, 2000);
+});
+
+test('extraTax : seulement la part de la plus-value que les pertes ne couvrent pas', () => {
+  assert.deepEqual([[100, 0], [100, -40], [100, -100], [100, 50], [-100, 50], [-100, 0]].map(([g, r]) => extraTax(g, r, 0.5)), [50, 30, 0, 50, 0, 0]);
 });
 
 test('l’argent d’un PEA ne paie pas un achat sur un CTO', () => {

@@ -261,7 +261,7 @@ export async function refreshQuotes(ids: string[]) {
 /** Titres que l'écran d'analyse sait noter. */
 export const canAnalyse = (p: Pick<PositionRow, 'type'>) => p.type === 'stock' || p.type === 'etf' || p.type === 'fund';
 
-/** Lignes à noter et argent disponible, tous comptes titres confondus. */
+/** Lignes à noter et argent disponible, toutes enveloppes confondues (CTO, PEA, assurance-vie…). */
 export type Pocket = {
   lines: Line[];
   accounts: Account[];
@@ -269,6 +269,8 @@ export type Pocket = {
   base: number;
   /** Impôt sur les plus-values d'un CTO. */
   taxRate: number;
+  /** Plus-value nette déjà réalisée cette année sur les CTO, pertes reportées déduites, en € (< 0 : perte à utiliser). */
+  realized: number;
 };
 
 /** Comptes dont les liquidités servent à acheter des titres. */
@@ -282,7 +284,7 @@ export async function fetchPocket(): Promise<Pocket> {
   const [{ data, error }, all, tax] = await Promise.all([
     supabase.from('position_view').select('id, account_id, instrument_id, instrument_name, type, quantity, value_eur, pnl_eur').gt('quantity', 0),
     fetchManualAccounts(),
-    fetchTaxSettings(new Date().getFullYear()),
+    fetchTaxSummary(new Date().getFullYear()),
   ]);
   if (error) throw error;
   const rows = (data ?? []).map((r) => nums<PositionRow>(r, POSITION_NUMS)).filter(canAnalyse);
@@ -299,7 +301,7 @@ export async function fetchPocket(): Promise<Pocket> {
   const accounts = all.filter((a) => held.has(a.id) || TRADING.includes(a.envelope))
     .map((a) => ({ id: a.id, name: a.name, envelope: a.envelope, cash: a.cash_eur ?? 0 }));
   const base = lines.reduce((t, l) => t + (l.value ?? 0), 0) + accounts.reduce((t, a) => t + a.cash, 0);
-  return { lines, accounts, base, taxRate: tax.pfu_rate };
+  return { lines, accounts, base, taxRate: tax.pfu_rate, realized: tax.cto_net - tax.carried_losses };
 }
 
 /** Un titre noté : données, note et performance face au S&P 500. */
@@ -342,7 +344,7 @@ export function planPocket(pocket: Pocket, ratings: Map<string, Analysis>): { de
   });
   return {
     decisions: new Map(items.map((x) => [x.line.key, x.decision])),
-    plan: planOrders(items, pocket.accounts, { taxRate: pocket.taxRate, minOrder: MIN_ORDER }),
+    plan: planOrders(items, pocket.accounts, { taxRate: pocket.taxRate, realized: pocket.realized, minOrder: MIN_ORDER }),
   };
 }
 

@@ -271,8 +271,9 @@ const HIGH: Record<Verdict, number> = { 2: Infinity, 1: 5, 0: 2, [-1]: -3, [-2]:
 /**
  * Verdict stabilisé : noté chaque jour, un titre change d'avis neuf fois par an, et six fois pour revenir en arrière dans
  * les deux semaines. On rejoue donc les clôtures hebdomadaires dans l'ordre : le verdict ne bouge que si l'écart est net
- * (un point au-delà de la borne) ou s'il tient deux semaines de suite. Un plafond (garde-fou) abaisse tout de suite, mais
- * se relâche en deux semaines. Avant la fin de la semaine (`open`), il faut deux points d'écart.
+ * (un point au-delà de la borne) ou s'il tient deux semaines de suite. Avant la fin de la semaine (`open`), il faut deux
+ * points d'écart. Un plafond (garde-fou) abaisse tout de suite, même en cours de semaine : on ne conseille pas d'acheter
+ * jusqu'au vendredi un titre qui s'effondre le lundi. Constaté à une clôture de semaine, il se relâche en deux semaines.
  */
 export function settle(marks: Mark[], open = false): Verdict {
   let v = marks[0].v;
@@ -285,7 +286,7 @@ export function settle(marks: Mark[], open = false): Verdict {
     for (let k = v + dir; (m.v - k) * dir >= 0; k += dir) {
       const clear = dir > 0
         ? !p.capped && m.s != null && m.s >= LOW[k as Verdict] + gap
-        : (!early && !!m.capped) || (m.s != null && m.s <= HIGH[k as Verdict] - gap);
+        : !!m.capped || (m.s != null && m.s <= HIGH[k as Verdict] - gap);
       if (clear && (k - next) * dir > 0) next = k;
     }
     v = next as Verdict;

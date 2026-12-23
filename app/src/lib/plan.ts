@@ -82,22 +82,28 @@ function buyOrder(line: Line, amount: number, accounts: Account[], cash: Map<str
   return order;
 }
 
+/** Impôt qu'une plus-value ajoute à l'année, sachant le net déjà réalisé : rien tant que des pertes la couvrent. */
+export const extraTax = (gain: number, realized: number, rate: number) =>
+  rate * Math.max(0, Math.max(0, realized + gain) - Math.max(0, realized));
+
 export type PlanItem = { line: Line; decision: Decision; verdict: number; vol: number | null };
 export type Plan = {
   orders: Map<string, Order>;
   sell: number; buy: number; missing: number;
-  /** Impôt estimé sur la plus-value nette des ventes proposées (CTO), en €. */
+  /** Impôt que les ventes proposées ajoutent à celui de l'année, en €. */
   tax: number;
+  /** Plus-value nette de l'année sur les CTO une fois ces ventes passées (< 0 : perte) ; null si aucune n'est sur un CTO. */
+  yearGain: number | null;
   /** Liquidités de tous les comptes, avant et après les ordres. L'impôt à garder est encore dans `cashAfter`. */
   cashBefore: number; cashAfter: number;
 };
 
 /**
  * Les ventes d'abord : leur produit s'ajoute aux liquidités du compte. L'impôt porte sur la plus-value nette de toutes les
- * ventes ; chaque CTO en garde sa part, au prorata de ses gains. Puis les achats, du mieux noté au moins bien noté et, à
- * note égale, du moins volatil au plus volatil, tant qu'il reste de l'argent.
+ * ventes, moins les pertes déjà réalisées (`realized` < 0) ; chaque CTO en garde sa part, au prorata de ses gains. Puis les
+ * achats, du mieux noté au moins bien noté et, à note égale, du moins volatil au plus volatil, tant qu'il reste de l'argent.
  */
-export function planOrders(items: PlanItem[], accounts: Account[], opts: { taxRate: number; minOrder: number }): Plan {
+export function planOrders(items: PlanItem[], accounts: Account[], opts: { taxRate: number; minOrder: number; realized: number }): Plan {
   const cash = new Map(accounts.map((a) => [a.id, a.cash]));
   const cashBefore = accounts.reduce((s, a) => s + a.cash, 0);
   const orders = new Map<string, Order>();
@@ -109,7 +115,8 @@ export function planOrders(items: PlanItem[], accounts: Account[], opts: { taxRa
   }
   const sold = [...orders.values()].flatMap((o) => o.parts);
   const gains = sold.reduce((s, p) => s + Math.max(0, p.gain), 0), net = sold.reduce((s, p) => s + p.gain, 0);
-  const tax = Math.max(0, net) * opts.taxRate;
+  const tax = extraTax(net, opts.realized, opts.taxRate);
+  const cto = new Set(accounts.filter((a) => a.envelope === 'cto').map((a) => a.id));
   for (const p of sold) {
     const kept = gains > 0 ? (tax * Math.max(0, p.gain)) / gains : 0;
     cash.set(p.account, (cash.get(p.account) ?? 0) + p.amount - kept);
@@ -121,5 +128,6 @@ export function planOrders(items: PlanItem[], accounts: Account[], opts: { taxRa
     buy += o.amount;
     missing += o.missing;
   }
-  return { orders, sell, buy, missing, tax, cashBefore, cashAfter: cashBefore + sell - buy };
+  const yearGain = sold.some((p) => cto.has(p.account)) ? opts.realized + net : null;
+  return { orders, sell, buy, missing, tax, yearGain, cashBefore, cashAfter: cashBefore + sell - buy };
 }

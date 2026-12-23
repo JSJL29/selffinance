@@ -89,8 +89,8 @@ export default function Analyses() {
               </View>
             ))}
             <Text style={[TEXT.micro, { color: t.faint, paddingHorizontal: 24, marginTop: 18, lineHeight: 16 }]}>
-              Les pourcentages sont la part de chaque ligne dans tes comptes titres, liquidités comprises. Aide à la décision, pas un
-              conseil financier : touche un titre pour voir d’où vient la note.
+              Les pourcentages sont la part de chaque ligne dans le total de cette liste, liquidités des comptes comprises. Aide à la
+              décision, pas un conseil financier : touche un titre pour voir d’où vient la note.
             </Text>
           </>
         )}
@@ -136,7 +136,13 @@ function PlanHero({ plan, rated, failed }: { plan: Plan; rated: number; failed: 
           <Stat label="Liquidités après" value={euros(plan.cashAfter)} />
         </View>
       )}
-      {plan.tax >= 5 && <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 14 }]}>Sur ces liquidités, garde environ {euros(plan.tax)} pour l’impôt sur les ventes.</Text>}
+      {plan.yearGain != null && (
+        <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 14 }]}>
+          {plan.tax >= 5
+            ? `Sur ces liquidités, garde environ ${euros(plan.tax)} pour l’impôt : tes plus-values de l’année sur CTO atteindraient ${euros(plan.yearGain)}.`
+            : `Ces ventes n’ajoutent ${plan.tax > 0 ? 'presque ' : ''}pas d’impôt : ton résultat de l’année sur CTO serait d’environ ${euros(plan.yearGain, { sign: true })}.`}
+        </Text>
+      )}
       {rated > 0 && failed > 0 && (
         <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 6 }]}>{failed} titre{failed > 1 ? 's' : ''} sans note, laissé{failed > 1 ? 's' : ''} de côté.</Text>
       )}

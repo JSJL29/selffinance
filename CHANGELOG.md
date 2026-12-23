@@ -3,6 +3,33 @@
 Comment récupérer une mise à jour : [docs/MISE-A-JOUR.md](docs/MISE-A-JOUR.md) (`node scripts/maj.mjs` te dit quoi faire).
 Chaque version indique ce qu'il faut faire après le `git pull`. **« Action manuelle »** = quelque chose que le script ne peut pas deviner.
 
+## 1.4.0 — 14/12/2026, complétée le 23/12/2026
+
+**Analyse des titres : un plan d'ordres à suivre** (23/12)
+
+- **Un plan, pas une liste d'avis.** En haut de l'écran, ce qu'il faut vendre puis acheter, dans l'ordre, avec les montants. Les achats s'arrêtent à l'argent disponible, compte par compte (le liquide d'un PEA ne paie pas un achat sur un CTO), ventes comprises et impôt mis de côté. Le reste attend dans « Quand tu auras des liquidités ».
+- **Des conseils qui ne se contredisent plus.** Chaque note donne une fourchette de taille : dessous on renforce, au-dessus on allège, dedans on garde. Les tailles sont une part de tous tes titres notés (assurance-vie comprise) et des liquidités de leurs comptes. Un titre bien noté ne s'allège plus que s'il pèse trop lourd (plus de 10 % pour une action), et « Alléger » ne vend plus jamais toute la ligne. Un titre mal noté mais petit se garde ; un fonds diversifié (monde, S&P 500, fonds prudent) ne s'allège jamais pour une mauvaise passe.
+- **Des conseils plus stables.** Le verdict ne change que si l'écart est net ou s'il tient deux semaines : 2 à 3 fois par an et par action, au lieu de 9. Un titre qui s'effondre, lui, cesse tout de suite d'être à renforcer.
+- **L'impôt de l'année entière.** Le plan part de ce que tu as déjà réalisé dans l'année sur tes CTO (et des pertes reportées saisies dans le bilan fiscal) : il annonce ton résultat une fois les ventes passées, et ne met de côté que l'impôt qu'elles ajoutent.
+- **Conseils et impôt séparés.** Les ordres des comptes-titres et du PEA ont chacun leur liste ; l'effet sur l'impôt a son propre bloc, et le bilan fiscal dit combien de gains tu peux encore encaisser sans impôt.
+- **Valorisation rétablie.** Yahoo ne donne plus le chiffre d'affaires, l'EBITDA, le nombre d'actions ni le BPA dans les comptes : aucune action n'avait plus de note de valorisation. Ces postes viennent maintenant de champs voisins. Comptes dans une autre devise que le cours (TotalEnergies, Alibaba) : jugés sur le P/E seul.
+- **Une exposition = une ligne** : le même titre dans deux comptes, ou deux ETF du même indice, sont pesés ensemble.
+- **Cours corrigés** : un ETF dont Yahoo change l'échelle du jour au lendemain n'est plus vu comme un krach.
+- **Écrans** : la note en une phrase, la taille de ta ligne dans sa fourchette, le compte où passer l'ordre, l'impôt estimé d'une vente. Revenir à la liste ne relance plus toutes les analyses (tirer vers le bas pour les refaire).
+
+**Refonte visuelle : le langage « Encre »** (14/12)
+
+- **Nouvelle identité** : papier chaud en clair, encre profonde en sombre, un seul accent champagne, chiffres en serif. Les polices Inter et Instrument Serif sont embarquées dans l'app — même rendu sur Android, iOS et le web.
+- **Carte héros** : le total du patrimoine (et la trésorerie des comptes) s'affiche sur une carte d'encre, avec sa variation, une étincelle de courbe et des chiffres qui montent à l'ouverture.
+- **Composition** : barre d'allocation Banques / Épargne / Placements avec les pourcentages (la somme fait toujours 100 %).
+- **Courbes** : lissées, aire dégradée, graduations lisibles, dernier point marqué ; la bulle de valeur au doigt et la comparaison à deux doigts sont conservées.
+- **Transactions** : recherche plein texte, total par jour, icône de catégorie par opération, mois en grand avec flèches. « Où part l'argent » est replié par défaut : la barre de répartition reste visible, le diagramme de flux s'ouvre d'un toucher (choix mémorisé).
+- **Navigation** : barre d'onglets flottante, l'onglet actif s'élargit en pastille champagne.
+- **États** : squelettes de chargement au lieu des roues, états vides illustrés, hors connexion et feuilles du bas (catégories, virements) redessinés, filet de sécurité si un écran casse.
+- **Nouvelle icône et nouvel écran de démarrage** assortis.
+- **À faire** : `npx supabase functions deploy quotes --use-api` (comptes des sociétés complétés). Si l'app installée est plus ancienne que 1.4.0, **recompiler l'APK** (l'icône et l'écran de démarrage sont des ressources natives) : `cd app && npx eas-cli build -p android --profile preview`. Sinon, mise à jour automatique.
+- Action manuelle : installer cet APK par-dessus l'ancien si tu viens d'une version plus ancienne que 1.4.0 ; sans lui, l'app ne reçoit plus les mises à jour automatiques.
+
 ## 1.3.0 (mise à jour du 05/12/2026)
 
 - **Historique des placements** : un virement vers le cash d'un compte de placement (PEA, CTO…) compte comme un apport, plus comme une plus-value, dans « Face au S&P 500 » et la ligne « Investi ». Investi = titres au PRU + liquidités − gains encaissés (ventes, dividendes). Photos déjà prises rattrapées.

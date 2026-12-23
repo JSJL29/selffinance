@@ -1,7 +1,7 @@
 // Lancer : node --test tests/   (Node ≥ 23 exécute le TypeScript directement)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { frDate, parseAmount, parseFrDate, pct, shortDate } from '../src/lib/format.ts';
+import { euros, frDate, parseAmount, parseFrDate, pct, shortDate } from '../src/lib/format.ts';
 
 test('shortDate accepte une date seule et un horodatage complet', () => {
   assert.equal(shortDate('2027-02-08T22:18:28.977+00:00'), shortDate('2027-02-08'));
@@ -46,4 +46,11 @@ test('parseFrDate lit JJ/MM/AAAA et renvoie AAAA-MM-JJ', () => {
 
 test('frDate affiche AAAA-MM-JJ en JJ/MM/AAAA', () => {
   assert.equal(frDate('2026-11-05'), '05/11/2026');
+});
+
+test('euros arrondit une estimation à la dizaine, sans centimes', () => {
+  assert.equal(euros(1234.56), '1 230 €');
+  assert.equal(euros(-1236, { sign: true }), '−1 240 €');
+  assert.equal(euros(87, { sign: true }), '+90 €');
+  assert.equal(euros(-3, { sign: true }), '0 €');
 });

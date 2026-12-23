@@ -8,6 +8,7 @@
 // Les sources de cours sont derrière l'interface PriceProvider : on peut remplacer Yahoo
 // (API non officielle) par un fournisseur payant sans toucher au reste.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { SPARE_BALANCES, SPARE_FLOWS, type Series, fillGaps } from "./fundamentals.ts";
 import { pickListing } from "./listing.ts";
 
 const env = (k: string) => {
@@ -209,10 +210,10 @@ async function history(symbol: string) {
 
 const FLOW_KEYS = ["TotalRevenue", "GrossProfit", "EBIT", "EBITDA", "NetIncome", "InterestExpense", "DilutedAverageShares",
   "DilutedEPS", "OperatingCashFlow", "CapitalExpenditure", "StockBasedCompensation", "SellingGeneralAndAdministration",
-  "ChangeInWorkingCapital"];
+  "ChangeInWorkingCapital", ...SPARE_FLOWS];
 const BALANCE_KEYS = ["TotalAssets", "CurrentAssets", "CurrentLiabilities", "LongTermDebt", "TotalDebt",
   "CashCashEquivalentsAndShortTermInvestments", "StockholdersEquity", "RetainedEarnings", "WorkingCapital",
-  "TotalLiabilitiesNetMinorityInterest"];
+  "TotalLiabilitiesNetMinorityInterest", ...SPARE_BALANCES];
 
 /** Comptes annuels (4 exercices au plus) et 12 mois glissants : { annualEBIT: [{ d, v, cur }], … }. */
 async function fundamentals(symbol: string) {
@@ -220,14 +221,14 @@ async function fundamentals(symbol: string) {
   const types = [...FLOW_KEYS.flatMap((k) => [`annual${k}`, `trailing${k}`]), ...BALANCE_KEYS.map((k) => `annual${k}`)];
   const s = encodeURIComponent(symbol);
   const r = await yahooJson(`/ws/fundamentals-timeseries/v1/finance/timeseries/${s}?symbol=${s}&type=${types.join(",")}&period1=${now - 6 * 366 * 86400}&period2=${now}`);
-  const out: Record<string, { d: string; v: number; cur: string | null }[]> = {};
+  const out: Series = {};
   for (const item of r.timeseries?.result ?? []) {
     const key = item.meta?.type?.[0];
     const pts = (item[key] ?? []).filter((p: Json) => p?.reportedValue?.raw != null)
       .map((p: Json) => ({ d: p.asOfDate, v: p.reportedValue.raw, cur: p.currencyCode ?? null }));
     if (key && pts.length) out[key] = pts.sort((a: Json, b: Json) => a.d.localeCompare(b.d));
   }
-  return out;
+  return fillGaps(out);
 }
 
 // Indice de comparaison coté dans la devise du titre : pas de conversion de change à faire.

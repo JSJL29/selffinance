@@ -9,7 +9,7 @@ import {
 } from '@/lib/patrimoine';
 import { planOffset } from '@/lib/offset';
 import { money, parseAmount } from '@/lib/format';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { showAlert } from '@/lib/dialog';
 import { Chip, ErrorBox, Loading } from '@/components/ui';
 import { BackLink, Field, PrimaryButton } from '@/components/form';
@@ -101,9 +101,10 @@ function Objective({ summary, positions, error }: {
 }) {
   const t = useTheme();
   const remaining = summary.taxable;
+  const room = summary.carried_losses - summary.cto_net; // gains encore possibles sans impôt
   const plan = positions ? planOffset(summary.cto_net, summary.carried_losses, positions) : null;
   return (
-    <Card title="Objectif 0 · plus-value imposable">
+    <Card title="Équilibrer l’impôt · CTO seulement">
       <Line label="Net réalisé" value={signed(summary.cto_net)} tone={summary.cto_net} />
       {summary.carried_losses > 0 && (
         <Line label="Moins-values reportées" value={signed(-summary.carried_losses)} />
@@ -115,7 +116,7 @@ function Objective({ summary, positions, error }: {
 
       {remaining === 0 ? (
         <Text style={[st.note, { color: t.muted }]}>
-          Rien à effacer : le net est nul ou négatif, ou déjà couvert par les moins-values reportées.
+          Rien à vendre pour l’impôt.{room >= 1 ? ` Tu peux encore encaisser ${money(room)} de gains cette année sans impôt.` : ''}
         </Text>
       ) : error ? (
         <Text style={[st.note, { color: t.danger }]}>{error}</Text>
@@ -126,7 +127,7 @@ function Objective({ summary, positions, error }: {
       ) : (
         <>
           <Text style={[st.note, { color: t.muted }]}>
-            Vendre ces lignes en moins-value annule le net imposable. Tu peux racheter aussitôt : la
+            Ces lignes sont choisies pour leur perte, pas pour leur note. Les vendre annule le net imposable. Tu peux racheter aussitôt : la
             moins-value reste acquise, le prix de revient repart au cours du jour.
           </Text>
           {plan.picks.map((pick) => (
@@ -161,6 +162,9 @@ function Objective({ summary, positions, error }: {
         Objectif = plus-value, pas impôt : les dividendes restent imposés. Une moins-value PEA ne
         compense rien au CTO.
       </Text>
+      <Pressable accessibilityRole="button" onPress={() => router.push('/patrimoine/analyses')}>
+        <Text style={[st.lineLabel, { color: t.accent, fontWeight: '600' }]}>Voir les conseils sur tes titres</Text>
+      </Pressable>
     </Card>
   );
 }
@@ -233,9 +237,9 @@ function Settings({ year, onSaved }: { year: number; onSaved: () => Promise<void
 const st = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 12 },
-  title: { fontSize: 28, fontWeight: '700' },
+  title: { fontFamily: FONT.serif, fontSize: 32, lineHeight: 36 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, padding: 14, gap: 6 },
+  card: { borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, padding: 16, gap: 6 },
   cardTitle: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, marginBottom: 4 },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   lineLabel: { fontSize: 14, flexShrink: 1 },

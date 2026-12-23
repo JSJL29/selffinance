@@ -5,7 +5,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useLoad } from '@/lib/data';
 import { addDividend, fetchPositions } from '@/lib/patrimoine';
 import { frDate, isoDay, money, parseAmount, parseFrDate } from '@/lib/format';
-import { useTheme } from '@/lib/theme';
+import { FONT, useTheme } from '@/lib/theme';
 import { showAlert } from '@/lib/dialog';
 import { Chip } from '@/components/ui';
 import { BackLink, CurrencyPicker, Field, PrimaryButton, currencySymbol } from '@/components/form';
@@ -79,7 +79,7 @@ export default function Dividend() {
 const s = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, paddingBottom: 40, gap: 14 },
-  title: { fontSize: 26, fontWeight: '700' },
+  title: { fontFamily: FONT.serif, fontSize: 30, lineHeight: 34 },
   label: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   small: { fontSize: 13 },

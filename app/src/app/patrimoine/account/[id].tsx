@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,9 +11,11 @@ import {
 import { ago, frDate, isoDay, money, pct, shortDate } from '@/lib/format';
 import { type Period, accountSeries, periodStart } from '@/lib/history';
 import { LineChart, PeriodPicker, type Series } from '@/components/LineChart';
-import { useTheme } from '@/lib/theme';
+import { RADIUS, TEXT, useTheme } from '@/lib/theme';
 import { Empty, ErrorBox, Loading } from '@/components/ui';
-import { BackLink } from '@/components/form';
+import { Card, Divider, Tile } from '@/components/surface';
+import { Press, PressScale, Reveal, useAnimatedNumber } from '@/components/motion';
+import { IconCircle, TopBar } from '@/components/page';
 import { showAlert } from '@/lib/dialog';
 
 /** Détail d'un compte manuel : solde (épargne) ou liquidités + positions (placements). */
@@ -60,86 +62,117 @@ export default function ManualAccountDetail() {
     <SafeAreaView edges={['top']} style={[s.flex, { backgroundColor: t.bg }]}>
       <ScrollView
         contentContainerStyle={s.content}
-        refreshControl={<RefreshControl refreshing={quoting || account.refreshing || positions.refreshing} onRefresh={refresh} tintColor={t.primary} colors={[t.primary]} />}>
-        <BackLink label="Patrimoine" fallback="/patrimoine" />
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={quoting || account.refreshing || positions.refreshing} onRefresh={refresh} tintColor={t.accent} colors={[t.accent]} progressBackgroundColor={t.card} />}>
+        <Reveal>
+          <TopBar backLabel="Patrimoine" fallback="/patrimoine" right={a ? <IconCircle icon="create-outline" label="Modifier le compte" onPress={edit} /> : undefined} />
+        </Reveal>
         {account.error && <ErrorBox message={account.error} onRetry={account.reload} />}
         {a && (
           <>
-            <View style={s.titleRow}>
-              <View style={s.grow}>
-                <Text style={[s.title, { color: t.text }]}>{a.name}</Text>
-                <Text style={[s.small, { color: t.muted }]}>{[envelopeLabel(a.envelope), a.institution].filter(Boolean).join(' · ')}</Text>
-              </View>
-              <Pressable onPress={edit} hitSlop={10} accessibilityLabel="Modifier le compte">
-                <Ionicons name="create-outline" size={22} color={t.primary} />
-              </Pressable>
-            </View>
-            <Text style={[s.big, { color: t.text }]}>{a.value_eur == null ? '— €' : money(a.value_eur)}</Text>
-            {a.kind === 'investment' && a.invested_eur > 0 && (
-              <Text style={[s.small, { color }]}>
-                {money(a.pnl_eur, 'EUR', { sign: true })} ({pct(a.pnl_pct)}) sur {money(a.invested_eur)} investis
-              </Text>
-            )}
-            {a.kind === 'investment' && quotedAt.data && (
-              <Text style={[s.small, { color: t.muted }]}>Cours mis à jour {ago(quotedAt.data)} · tire pour rafraîchir</Text>
-            )}
-            <View style={s.chart}>
-              <LineChart series={curves} loading={!history.data} error={history.error} onRetry={history.reload} />
-              <PeriodPicker value={period} onChange={setPeriod} />
-            </View>
-
-            {synced && <IbkrSyncBox account={a} onDone={reload} />}
-
-            <Pressable onPress={edit} disabled={synced} style={[s.cash, { backgroundColor: t.card, borderColor: t.border }]}>
-              <View style={s.grow}>
-                <Text style={[s.name, { color: t.text }]}>{a.kind === 'savings' ? 'Solde' : 'Liquidités'}</Text>
-                <Text style={[s.small, { color: t.muted }]}>
-                  {synced ? `Relevé IBKR${a.cash_updated_at ? ` du ${shortDate(a.cash_updated_at)}` : ''}, converti en €`
-                    : a.cash_updated_at ? `Mis à jour le ${shortDate(a.cash_updated_at)}` : 'Saisi à la main'}
+            <Reveal delay={50}>
+              <View style={{ paddingHorizontal: 20, marginTop: 16 }}>
+                <Text style={[TEXT.h2, { color: t.text }]}>{a.name}</Text>
+                <Text style={[TEXT.small, { color: t.muted, marginTop: 2 }]}>
+                  {[envelopeLabel(a.envelope), a.institution].filter(Boolean).join(' · ')}
                 </Text>
-                {!synced && a.transfers == null && (
-                  <Text style={[s.small, { color: t.danger }]}>Virements non comptés : taux de change manquant</Text>
+                <Balance value={a.value_eur} />
+                {a.kind === 'investment' && a.invested_eur > 0 && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                    <Text style={[TEXT.amountSmall, { color }]}>{money(a.pnl_eur, 'EUR', { sign: true })}</Text>
+                    <Text style={[TEXT.small, { color: t.muted }]}>
+                      {pct(a.pnl_pct)} · {money(a.invested_eur)} investis
+                    </Text>
+                  </View>
                 )}
-                {!synced && !!a.transfers && (
-                  <Text style={[s.small, { color: t.muted }]}>
-                    dont {money(a.transfers, a.currency, { sign: true })} de virements depuis le {shortDate(a.transfers_from)}
+              </View>
+            </Reveal>
+
+            <Reveal delay={90} style={{ marginTop: 16, paddingHorizontal: 20 }}>
+              <Card padded>
+                <LineChart series={curves} loading={!history.data} error={history.error} onRetry={history.reload} height={160} compact />
+                <PeriodPicker value={period} onChange={setPeriod} />
+                {a.kind === 'investment' && quotedAt.data && (
+                  <Text style={[TEXT.micro, { color: t.faint, marginTop: 10 }]}>
+                    Cours mis à jour {ago(quotedAt.data)} · tire pour rafraîchir
                   </Text>
                 )}
-              </View>
-              <Text style={[s.amount, { color: t.text }]}>{money(currentCash(a), a.currency)}</Text>
-              {!synced && <Ionicons name="create-outline" size={18} color={t.muted} />}
-            </Pressable>
+              </Card>
+            </Reveal>
+
+            {synced && <Reveal delay={120}><IbkrSyncBox account={a} onDone={reload} /></Reveal>}
+
+            <Reveal delay={130} style={{ marginTop: 12, paddingHorizontal: 20 }}>
+              <Press onPress={edit} disabled={synced} accessibilityLabel={synced ? 'Liquidités issues du relevé IBKR' : 'Modifier le solde'}>
+                <Card>
+                  <View style={s.cash}>
+                    <Tile name={a.kind === 'savings' ? 'wallet-outline' : 'cash-outline'} color={t.accent} size={38} />
+                    <View style={[s.grow, { marginLeft: 12 }]}>
+                      <Text style={[TEXT.bodyMedium, { color: t.text }]}>{a.kind === 'savings' ? 'Solde' : 'Liquidités'}</Text>
+                      <Text style={[TEXT.small, { color: t.muted, marginTop: 1 }]}>
+                        {synced ? `Relevé IBKR${a.cash_updated_at ? ` du ${shortDate(a.cash_updated_at)}` : ''}, converti en €`
+                          : a.cash_updated_at ? `Mis à jour le ${shortDate(a.cash_updated_at)}` : 'Saisi à la main'}
+                      </Text>
+                      {!synced && a.transfers == null && (
+                        <Text style={[TEXT.small, { color: t.danger, marginTop: 2 }]}>Virements non comptés : taux manquant</Text>
+                      )}
+                      {!synced && !!a.transfers && (
+                        <Text style={[TEXT.micro, { color: t.faint, marginTop: 2 }]}>
+                          dont {money(a.transfers, a.currency, { sign: true })} de virements depuis le {shortDate(a.transfers_from)}
+                        </Text>
+                      )}
+                    </View>
+                    <Text style={[TEXT.amount, { color: t.text }]}>{money(currentCash(a), a.currency)}</Text>
+                    {!synced && <Ionicons name="chevron-forward" size={16} color={t.faint} style={{ marginLeft: 6 }} />}
+                  </View>
+                </Card>
+              </Press>
+            </Reveal>
 
             {a.kind === 'investment' && (
               <>
-                <Text style={[s.section, { color: t.muted }]}>POSITIONS</Text>
+                <SectionLabel label="Positions" count={positions.data?.length} />
                 {positions.error && <ErrorBox message={positions.error} onRetry={positions.reload} />}
-                {positions.data?.map((p) => <PositionLine key={p.id} p={p} readOnly={synced} />)}
+                {!!positions.data?.length && (
+                  <View style={{ paddingHorizontal: 20 }}>
+                    <Card>
+                      {positions.data.map((p, i) => (
+                        <View key={p.id}>
+                          {i > 0 && <Divider inset={16} />}
+                          <PositionLine p={p} readOnly={synced} />
+                        </View>
+                      ))}
+                    </Card>
+                  </View>
+                )}
                 {positions.data?.length === 0 && (
                   <Empty text={synced ? 'Aucune position : lance une synchronisation.' : 'Aucune position pour l’instant.'} />
                 )}
                 {!synced && (
-                  <Pressable
-                    onPress={() => router.push({ pathname: '/patrimoine/position-edit', params: { accountId: id } })}
-                    style={({ pressed }) => [s.add, { borderColor: t.border, backgroundColor: pressed ? t.border : 'transparent' }]}>
-                    <Ionicons name="add" size={18} color={t.primary} />
-                    <Text style={{ color: t.primary, fontSize: 15, fontWeight: '600' }}>Ajouter une position</Text>
-                  </Pressable>
+                  <AddAction icon="add" label="Ajouter une position"
+                    onPress={() => router.push({ pathname: '/patrimoine/position-edit', params: { accountId: id } })} />
                 )}
 
-                <Text style={[s.section, { color: t.muted }]}>OPÉRATIONS</Text>
+                <SectionLabel label="Opérations" count={operations.data?.length} />
                 {operations.error && <ErrorBox message={operations.error} onRetry={operations.reload} />}
-                {operations.data?.map((o) => <OperationLine key={o.id} o={o} onDeleted={reload} />)}
+                {!!operations.data?.length && (
+                  <View style={{ paddingHorizontal: 20 }}>
+                    <Card>
+                      {operations.data.map((o, i) => (
+                        <View key={o.id}>
+                          {i > 0 && <Divider inset={16} />}
+                          <OperationLine o={o} onDeleted={reload} />
+                        </View>
+                      ))}
+                    </Card>
+                  </View>
+                )}
                 {operations.data?.length === 0 && (
                   <Empty text={synced ? 'Les achats, ventes et dividendes arrivent avec la synchro IBKR.' : 'Aucune vente ni dividende.'} />
                 )}
                 {!synced && (
-                  <Pressable
-                    onPress={() => router.push({ pathname: '/patrimoine/dividend', params: { accountId: id } })}
-                    style={({ pressed }) => [s.add, { borderColor: t.border, backgroundColor: pressed ? t.border : 'transparent' }]}>
-                    <Ionicons name="cash-outline" size={18} color={t.primary} />
-                    <Text style={{ color: t.primary, fontSize: 15, fontWeight: '600' }}>Ajouter un dividende</Text>
-                  </Pressable>
+                  <AddAction icon="cash-outline" label="Ajouter un dividende"
+                    onPress={() => router.push({ pathname: '/patrimoine/dividend', params: { accountId: id } })} />
                 )}
               </>
             )}
@@ -147,6 +180,39 @@ export default function ManualAccountDetail() {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function Balance({ value }: { value: number | null }) {
+  const t = useTheme();
+  const animated = useAnimatedNumber(value);
+  return (
+    <Text style={[TEXT.display, { color: t.text, marginTop: 14, fontVariant: ['tabular-nums'] }]} numberOfLines={1} adjustsFontSizeToFit>
+      {animated == null ? '— €' : money(animated)}
+    </Text>
+  );
+}
+
+function SectionLabel({ label, count }: { label: string; count?: number }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', paddingHorizontal: 20, paddingTop: 26, paddingBottom: 10 }}>
+      <Text style={[TEXT.label, { color: t.faint }]}>{label}</Text>
+      <View style={s.grow} />
+      {count != null && count > 0 && <Text style={[TEXT.micro, { color: t.faint }]}>{count}</Text>}
+    </View>
+  );
+}
+
+function AddAction({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Press onPress={onPress} style={{ marginHorizontal: 20, marginTop: 10 }}>
+      <View style={[s.add, { borderColor: t.accentBorder, backgroundColor: t.accentSoft }]}>
+        <Ionicons name={icon} size={17} color={t.accent} />
+        <Text style={[TEXT.bodyMedium, { color: t.accent }]}>{label}</Text>
+      </View>
+    </Press>
   );
 }
 
@@ -193,22 +259,27 @@ function OperationLine({ o, onDeleted }: { o: Operation; onDeleted: () => Promis
   }
 
   return (
-    <Pressable onLongPress={remove} delayLongPress={400}
-      style={({ pressed }) => [s.position, { backgroundColor: pressed && o.source === 'manual' ? t.border : t.card, borderColor: t.border }]}>
-      <View style={s.grow}>
-        <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{title}</Text>
-        {!!detail && <Text style={[s.small, { color: t.muted }]} numberOfLines={1}>{detail}</Text>}
-        <Text style={[s.tiny, { color: t.muted }]}>
-          {frDate(o.date)}{o.source === 'ibkr' ? ` · IBKR${o.provisional ? ' · provisoire' : ''}` : ' · appui long pour supprimer'}
-        </Text>
-      </View>
-      <View style={s.right}>
-        <Text style={[s.amount, { color }]}>{value == null ? '—' : money(value, o.currency, { sign: !buy })}</Text>
-        {o.currency !== 'EUR' && valueEur != null && (
-          <Text style={[s.tiny, { color: t.muted }]}>≈ {money(valueEur, 'EUR', { sign: !buy })}</Text>
-        )}
-      </View>
-    </Pressable>
+    <Press onLongPress={remove} delayLongPress={400} accessibilityHint="Appui long pour supprimer">
+      {(pressed) => (
+        <View style={[s.position, { backgroundColor: pressed && o.source === 'manual' ? t.surfaceAlt : 'transparent' }]}>
+          <Tile name={buy ? 'arrow-down' : sell ? 'arrow-up' : 'cash-outline'}
+            color={buy ? t.muted : (value ?? 0) >= 0 ? t.success : t.danger} size={34} />
+          <View style={[s.grow, { marginLeft: 12 }]}>
+            <Text style={[TEXT.bodyMedium, { color: t.text }]} numberOfLines={1}>{title}</Text>
+            {!!detail && <Text style={[TEXT.small, { color: t.muted, marginTop: 1 }]} numberOfLines={1}>{detail}</Text>}
+            <Text style={[TEXT.micro, { color: t.faint, marginTop: 2 }]}>
+              {frDate(o.date)}{o.source === 'ibkr' ? ` · IBKR${o.provisional ? ' · provisoire' : ''}` : ' · appui long pour supprimer'}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={[TEXT.amountSmall, { color }]}>{value == null ? '—' : money(value, o.currency, { sign: !buy })}</Text>
+            {o.currency !== 'EUR' && valueEur != null && (
+              <Text style={[TEXT.micro, { color: t.faint }]}>≈ {money(valueEur, 'EUR', { sign: !buy })}</Text>
+            )}
+          </View>
+        </View>
+      )}
+    </Press>
   );
 }
 
@@ -240,19 +311,29 @@ function IbkrSyncBox({ account, onDone }: { account: ManualAccount; onDone: () =
   }
 
   return (
-    <View style={[s.sync, { borderColor: account.sync_error ? t.danger : t.border }]}>
-      <View style={s.grow}>
-        <Text style={[s.small, { color: t.text, fontWeight: '600' }]}>Synchronisé avec IBKR</Text>
-        <Text style={[s.small, { color: t.muted }]}>
-          {busy ? 'Récupération du relevé (jusqu’à 1 min)…'
-            : `${account.last_synced_at ? `Dernière synchro ${ago(account.last_synced_at)}` : 'Jamais synchronisé'} · auto chaque jour à 7 h`}
-        </Text>
-        {!!account.sync_error && !busy && <Text style={[s.small, { color: t.danger }]}>{account.sync_error}</Text>}
-      </View>
-      <Pressable onPress={run} disabled={busy} style={[s.syncButton, { borderColor: t.primary }]}>
-        {busy ? <ActivityIndicator size="small" color={t.primary} />
-          : <Text style={{ color: t.primary, fontWeight: '600', fontSize: 13 }}>Synchroniser</Text>}
-      </Pressable>
+    <View style={{ paddingHorizontal: 20, marginTop: 12 }}>
+      <Card padded>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Tile name="sync-outline" color={account.sync_error ? t.danger : t.success} size={38} />
+          <View style={s.grow}>
+            <Text style={[TEXT.bodyMedium, { color: t.text }]}>Synchronisé avec IBKR</Text>
+            <Text style={[TEXT.small, { color: t.muted, marginTop: 1 }]}>
+              {busy ? 'Récupération du relevé (jusqu’à 1 min)…'
+                : `${account.last_synced_at ? `Dernière synchro ${ago(account.last_synced_at)}` : 'Jamais synchronisé'} · auto chaque jour à 7 h`}
+            </Text>
+          </View>
+        </View>
+        {!!account.sync_error && !busy && (
+          <Text style={[TEXT.small, { color: t.danger, marginTop: 8 }]}>{account.sync_error}</Text>
+        )}
+        <PressScale onPress={run} disabled={busy}>
+          <View style={[s.syncButton, { borderColor: t.accentBorder, backgroundColor: t.accentSoft, marginTop: 12 }]}>
+            {busy
+              ? <ActivityIndicator size="small" color={t.accent} />
+              : <Text style={[TEXT.smallMedium, { color: t.accent }]}>Synchroniser maintenant</Text>}
+          </View>
+        </PressScale>
+      </Card>
     </View>
   );
 }
@@ -266,50 +347,50 @@ function PositionLine({ p, readOnly }: { p: PositionRow; readOnly?: boolean }) {
     : `${String(p.quantity).replace('.', ',')} × ${p.last_price == null ? '—' : money(p.last_price, p.instrument_currency)}`;
   const missing = p.value_eur == null;
   return (
-    <Pressable
-      // Compte synchronisé (IBKR) : pas de modification, mais l'analyse reste accessible.
+    <Press
       disabled={readOnly && !canAnalyse(p)}
       onPress={() => router.push(readOnly
         ? { pathname: '/patrimoine/analysis', params: { positionId: p.id } }
         : { pathname: '/patrimoine/position-edit', params: { accountId: p.account_id, id: p.id } })}
-      style={({ pressed }) => [s.position, { backgroundColor: pressed ? t.border : t.card, borderColor: t.border }]}>
-      <View style={s.grow}>
-        <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{p.instrument_name}</Text>
-        {!!p.isin && (
-          <Text style={[s.tiny, s.isin, { color: t.muted }]} numberOfLines={1} selectable>ISIN {p.isin}</Text>
-        )}
-        <Text style={[s.small, { color: t.muted }]} numberOfLines={1}>{detail}</Text>
-        <Text style={[s.tiny, { color: missing || p.price_error ? t.danger : t.muted }]} numberOfLines={1}>
-          {missing && p.last_price != null ? 'taux de change indisponible' : priceLabel(p)}
-          {!missing && p.cost_currency !== 'EUR' ? ' · plus-value hors effet de change' : ''}
-        </Text>
-      </View>
-      <View style={s.right}>
-        <Text style={[s.amount, { color: t.text }]}>{p.value_eur == null ? '— €' : money(p.value_eur)}</Text>
-        {p.pnl_eur != null && <Text style={[s.small, { color }]}>{money(p.pnl_eur, 'EUR', { sign: true })} ({pct(p.pnl_pct)})</Text>}
-      </View>
-    </Pressable>
+    >
+      {(pressed) => (
+        <View style={[s.position, { backgroundColor: pressed ? t.surfaceAlt : 'transparent' }]}>
+          <Tile name="analytics-outline" color={t.accent} size={34} />
+          <View style={[s.grow, { marginLeft: 12 }]}>
+            <Text style={[TEXT.bodyMedium, { color: t.text }]} numberOfLines={2}>{p.instrument_name}</Text>
+            {!!p.isin && (
+              <Text style={[TEXT.micro, { color: t.faint, fontVariant: ['tabular-nums'] }]} numberOfLines={1} selectable>
+                ISIN {p.isin}
+              </Text>
+            )}
+            <Text style={[TEXT.small, { color: t.muted, marginTop: 1 }]} numberOfLines={1}>{detail}</Text>
+            <Text style={[TEXT.micro, { color: missing || p.price_error ? t.danger : t.faint, marginTop: 2 }]} numberOfLines={1}>
+              {missing && p.last_price != null ? 'taux de change indisponible' : priceLabel(p)}
+              {!missing && p.cost_currency !== 'EUR' ? ' · hors effet de change' : ''}
+            </Text>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={[TEXT.amountSmall, { color: t.text }]}>{p.value_eur == null ? '— €' : money(p.value_eur)}</Text>
+            {p.pnl_eur != null && (
+              <Text style={[TEXT.micro, { color, marginTop: 1 }]}>{money(p.pnl_eur, 'EUR', { sign: true })} · {pct(p.pnl_pct)}</Text>
+            )}
+          </View>
+          <Ionicons name="chevron-forward" size={15} color={t.faint} style={{ marginLeft: 6 }} />
+        </View>
+      )}
+    </Press>
   );
 }
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  content: { padding: 16, paddingBottom: 40, gap: 8 },
-  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 8 },
-  chart: { marginTop: 14 },
+  content: { paddingBottom: 50 },
   grow: { flex: 1, minWidth: 0 },
-  title: { fontSize: 26, fontWeight: '700' },
-  big: { fontSize: 32, fontWeight: '700', fontVariant: ['tabular-nums'], marginTop: 4 },
-  small: { fontSize: 13 },
-  tiny: { fontSize: 11, marginTop: 2 },
-  isin: { fontVariant: ['tabular-nums'], letterSpacing: 0.3, marginTop: 0 },
-  name: { fontSize: 15, fontWeight: '600' },
-  amount: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  right: { alignItems: 'flex-end' },
-  cash: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, marginTop: 12 },
-  sync: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, borderWidth: 1, marginTop: 12 },
-  syncButton: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7, minWidth: 110, alignItems: 'center' },
-  section: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5, marginTop: 18, marginBottom: 4 },
-  position: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
-  add: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 6, paddingVertical: 14, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed' },
+  cash: { flexDirection: 'row', alignItems: 'center', padding: 14 },
+  syncButton: { borderWidth: 1, borderRadius: RADIUS.pill, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center' },
+  position: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12 },
+  add: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7,
+    paddingVertical: 14, borderRadius: RADIUS.md, borderWidth: 1, borderStyle: 'dashed',
+  },
 });

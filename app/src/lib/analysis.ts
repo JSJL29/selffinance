@@ -1,4 +1,5 @@
-// Note d'un titre (Acheter … Vendre), calculée ici à partir des données brutes de `quotes/analysis`.
+// Note d'un titre, calculée ici à partir des données brutes de `quotes/analysis`. La note ne dépend que du titre ;
+// ce qu'il faut en faire (Acheter … Vendre, montant) dépend de la ligne détenue : voir decision.ts et plan.ts.
 // Barème et sources : reports/Règles de notation des actions.md. Tous les seuils sont des calibrages
 // non testés ; seul le sens des effets est établi par la recherche.
 
@@ -17,23 +18,34 @@ export type AnalysisData = {
   ts: Record<string, TsPoint[]>;
   summary: Json | null;
   summaryError: string | null;
+  /** Réparations faites par `repair` : à afficher avec la note. */
+  warnings?: string[];
 };
-/** weight : part de la ligne dans la poche actions (0-1), null si inconnue. */
-export type Holding = { held: boolean; weight: number | null; leveraged: boolean };
 
 export type Signal = { label: string; value: string; points: number | null };
 export type BlockKey = 'V' | 'Q' | 'M' | 'A' | 'RK' | 'T';
-export type Block = { key: BlockKey; label: string; points: number | null; min: number; max: number; signals: Signal[]; note?: string };
+export type Block = {
+  key: BlockKey; label: string; points: number | null; min: number; max: number; signals: Signal[]; note?: string;
+  /** Pilier sans objet pour ce titre (qualité d'une banque), à ne pas confondre avec une donnée manquante. */
+  na?: boolean;
+};
 export type Verdict = -2 | -1 | 0 | 1 | 2;
-export type Action = 'Acheter' | 'Renforcer' | 'Garder' | 'Alléger' | 'Vendre' | 'À surveiller' | 'Éviter' | 'Aucune action';
 export type Analysis = {
   grid: 'stock' | 'etf' | 'leveraged';
   score: number | null;
+  /** Verdict stabilisé (voir `settle`) : il peut différer un temps de celui du score du jour. */
   verdict: Verdict;
-  action: Action;
+  /** La note en une phrase : « Bon marché et solide, mais en baisse ». */
+  headline: string;
+  /** Volatilité annuelle, pour la taille de la ligne ; null si moins d'un an de cours. */
+  vol: number | null;
+  /** ETF ou fonds diversifié : pas de plafond de concentration. */
+  core: boolean;
   blocks: Block[];
   flags: string[]; // drapeaux rouges
   caps: string[]; // plafonds appliqués
+  /** Piliers centraux qu'on aurait dû pouvoir noter mais dont les données manquent. */
+  missing: string[];
   notes: string[];
   sector: string | null;
 };
@@ -171,15 +183,115 @@ export const annVol = (c: number[], n: number) => (c.length <= n ? null : std(lo
 const fmtPct = (x: number, d = 0) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(d).replace('.', ',')} %`;
 const fmtNum = (x: number, d = 1) => x.toFixed(d).replace('.', ',');
 
-/** Cours du titre et de l'indice aux mêmes séances (jour UTC). */
-export function align(a: Prices, b: Prices): [number[], number[]] {
+/** Cours du titre et de l'indice aux mêmes séances (jour UTC) ; `upTo[i]` : nombre de séances communes à la i-ème du titre. */
+function aligned(a: Prices, b: Prices) {
   const m = new Map(b.t.map((t, i) => [Math.floor(t / 86400), b.c[i]]));
-  const x: number[] = [], y: number[] = [];
+  const x: number[] = [], y: number[] = [], upTo: number[] = [];
   a.t.forEach((t, i) => {
     const v = m.get(Math.floor(t / 86400));
     if (v != null) { x.push(a.c[i]); y.push(v); }
+    upTo.push(x.length);
   });
+  return { x, y, upTo };
+}
+export function align(a: Prices, b: Prices): [number[], number[]] {
+  const { x, y } = aligned(a, b);
   return [x, y];
+}
+
+// Variation en une séance au-delà de laquelle on ne croit plus au cours. Un fonds ne perd pas 40 % en un jour ; un levier, si.
+const JUMP = 0.6, JUMP_LEVERAGED = 0.25;
+
+/** Séances où le cours change d'échelle : ratio sous `limit`, ou au-dessus de son inverse. */
+const jumps = (c: number[], limit: number) =>
+  c.flatMap((v, i) => (i > 0 && (v / c[i - 1] < limit || v / c[i - 1] > 1 / limit) ? [i] : []));
+
+/** Yahoo déclare-t-il, à cette date, une division du titre dans ce rapport ? « 10:1 » : cours divisé par 10. */
+function declaredSplit(d: AnalysisData, t: number, ratio: number): boolean {
+  const ks = d.summary?.defaultKeyStatistics;
+  const [n, m] = String(ks?.lastSplitFactor ?? '').split(':').map(Number);
+  const rest = (ratio * n) / m; // ce que la division n'explique pas : la vraie variation du jour
+  return Math.abs(t - (ks?.lastSplitDate?.raw ?? 0)) < 7 * 86400 && rest > 0.7 && rest < 1.4;
+}
+
+/**
+ * Remet les séries d'aplomb avant de les noter ou de les tracer. Yahoo laisse parfois passer un changement d'échelle
+ * (un ETF divisé par 79 du jour au lendemain, en octobre 2026) : le passé est ramené à l'échelle du présent.
+ * Une action, elle, peut perdre 85 % en une séance (fraude, essai clinique raté) : sans division déclarée, la chute est
+ * gardée et signalée, pour que la note en tienne compte.
+ */
+export function repair(d: AnalysisData, leveraged = false): AnalysisData {
+  const warnings: string[] = [];
+  const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
+  const fix = (p: Prices, limit: number): Prices => {
+    const ok = p.c.flatMap((v, i) => (v > 0 ? [i] : []));
+    const t = ok.map((i) => p.t[i]), c = ok.map((i) => p.c[i]);
+    for (const i of jumps(c, limit)) {
+      const k = c[i] / c[i - 1];
+      if (p === d.prices && d.type === 'EQUITY' && !declaredSplit(d, t[i], k)) {
+        if (i >= c.length - 252) warnings.push(`${fmtPct(k - 1)} en une séance le ${day(t[i])} : si le titre a été divisé ce jour-là, la note est faussée.`);
+        continue;
+      }
+      for (let j = 0; j < i; j++) c[j] *= k;
+      if (p === d.prices) warnings.push(`Cours corrigé : changement d’échelle le ${day(t[i])} chez Yahoo.`);
+    }
+    return { t, c };
+  };
+  const index = <T extends { prices: Prices }>(x: T): T => ({ ...x, prices: fix(x.prices, JUMP) });
+  return {
+    ...d, prices: fix(d.prices, leveraged ? JUMP_LEVERAGED : JUMP), bench: index(d.bench), sp500: d.sp500 && index(d.sp500),
+    underlying: d.underlying && index(d.underlying), warnings,
+  };
+}
+
+/** Ce qu'on savait à une séance : cours du titre `c`, titre et indice aux mêmes séances `s` et `b`, indice seul `bench`. */
+type Cut = { c: number[]; s: number[]; b: number[]; bench: number[] };
+const WEEKS = 12; // au-delà de 8, le verdict stabilisé ne change plus (vérifié sur 71 actions et un an)
+
+/** Un relevé par fin de semaine depuis trois mois, puis la dernière séance ; `open` : sa semaine n'est pas finie. */
+function weeklyCuts(p: Prices, bench: Prices, now = Date.now() / 1000): { cuts: Cut[]; open: boolean } {
+  const { x, y, upTo } = aligned(p, bench), last = p.t.length - 1;
+  const day = (t: number) => Math.floor(t / 86400), week = (t: number) => Math.floor((day(t) - 2) / 7); // du samedi au vendredi
+  const ends = [last];
+  for (let i = last - 1; i >= 0 && ends.length <= WEEKS; i--) if (week(p.t[i]) !== week(p.t[i + 1])) ends.push(i);
+  let n = bench.t.length;
+  const cuts = ends.map((i) => {
+    while (n > 0 && day(bench.t[n - 1]) > day(p.t[i])) n--;
+    return { c: p.c.slice(0, i + 1), s: x.slice(0, upTo[i]), b: y.slice(0, upTo[i]), bench: bench.c.slice(0, n) };
+  }).reverse();
+  return { cuts, open: week(p.t[last]) === week(now) };
+}
+
+/** Relevé : verdict brut, score S (null hors grille des actions), et s'il a été abaissé par un plafond. */
+export type Mark = { v: Verdict; s: number | null; capped?: boolean };
+// Bornes des verdicts sur le score S d'une action (mêmes bandes que `verdictOf`).
+const LOW: Record<Verdict, number> = { 2: 6, 1: 3, 0: -2, [-1]: -5, [-2]: -Infinity };
+const HIGH: Record<Verdict, number> = { 2: Infinity, 1: 5, 0: 2, [-1]: -3, [-2]: -6 };
+
+/**
+ * Verdict stabilisé : noté chaque jour, un titre change d'avis neuf fois par an, et six fois pour revenir en arrière dans
+ * les deux semaines. On rejoue donc les clôtures hebdomadaires dans l'ordre : le verdict ne bouge que si l'écart est net
+ * (un point au-delà de la borne) ou s'il tient deux semaines de suite. Avant la fin de la semaine (`open`), il faut deux
+ * points d'écart. Un plafond (garde-fou) abaisse tout de suite, même en cours de semaine : on ne conseille pas d'acheter
+ * jusqu'au vendredi un titre qui s'effondre le lundi. Constaté à une clôture de semaine, il se relâche en deux semaines.
+ */
+export function settle(marks: Mark[], open = false): Verdict {
+  let v = marks[0].v;
+  for (let i = 1; i < marks.length; i++) {
+    const m = marks[i], p = marks[i - 1], dir = Math.sign(m.v - v);
+    if (!dir) continue;
+    const early = open && i === marks.length - 1, gap = early ? 2 : 1;
+    const both = dir > 0 ? Math.min(m.v, p.v) : Math.max(m.v, p.v); // ce que les deux derniers relevés confirment
+    let next: number = !early && (both - v) * dir > 0 ? both : v;
+    for (let k = v + dir; (m.v - k) * dir >= 0; k += dir) {
+      const clear = dir > 0
+        ? !p.capped && m.s != null && m.s >= LOW[k as Verdict] + gap
+        : !!m.capped || (m.s != null && m.s <= HIGH[k as Verdict] - gap);
+      if (clear && (k - next) * dir > 0) next = k;
+    }
+    v = next as Verdict;
+  }
+  return v;
 }
 
 function beta(rs: number[], rb: number[]) {
@@ -257,7 +369,7 @@ export function fscore(a: Accounts, i: number): { f: number; n: number } | null 
 }
 
 // ---------- Blocs ----------
-type Ctx = { d: AnalysisData; a: Accounts; price: number; sector: ReturnType<typeof sectorOf>; flags: string[]; notes: string[] };
+type Ctx = { d: AnalysisData; a: Accounts; sector: ReturnType<typeof sectorOf>; flags: string[] };
 
 const BANDS = {
   faible: [0.8, 0.95, 1.05, 1.25], moyenne: [0.7, 0.9, 1.1, 1.35], 'élevée': [0.6, 0.85, 1.15, 1.55], 'très élevée': [0.5, 0.8, 1.25, 1.75],
@@ -300,13 +412,28 @@ export function redFlags(a: Accounts): string[] {
   return flags;
 }
 
-function valuation(c: Ctx): Block {
-  const { a, price, sector } = c;
+/**
+ * Nombre d'actions et BPA dans l'unité du titre coté. Les statistiques Yahoo comptent toutes les catégories d'actions, en
+ * équivalent ADR (Alibaba : 2,5 G au lieu de 18,6 G), et donnent le BPA dans la devise de cotation : on les préfère aux comptes.
+ */
+function perShare({ d, a }: Ctx, foreign: boolean) {
+  const ks = d.summary?.defaultKeyStatistics;
+  return {
+    shares: (ks?.impliedSharesOutstanding?.raw || a.ttm('DilutedAverageShares') || null) as number | null,
+    eps: (ks?.trailingEps?.raw ?? (foreign ? null : a.ttm('DilutedEPS'))) as number | null,
+  };
+}
+
+function valuation(c: Ctx, price: number): Block {
+  const { a, sector } = c;
   const block: Block = { key: 'V', label: 'Valorisation', points: null, min: -3, max: 3, signals: [] };
-  if (sector.reit) return { ...block, note: 'Foncière : non mesurable sans FFO.' };
-  if (a.currency && a.currency !== c.d.currency) return { ...block, note: `Comptes en ${a.currency}, cotation en ${c.d.currency} : non comparé.` };
-  const shares = a.ttm('DilutedAverageShares'), eps = a.ttm('DilutedEPS'), ebit = a.ttm('EBIT'), rev = a.ttm('TotalRevenue');
+  if (sector.reit) return { ...block, na: true, note: 'Foncière : non mesurable sans FFO.' };
+  // Comptes dans une autre devise que le cours (TotalEnergies, Alibaba…) : seul le P/E reste comparable.
+  const foreign = !!a.currency && a.currency !== c.d.currency;
+  const { shares, eps } = perShare(c, foreign);
+  if (foreign && eps == null) return { ...block, note: `Comptes en ${a.currency}, cotation en ${c.d.currency} : non comparé.` };
   if (!shares) return { ...block, note: 'Comptes indisponibles.' };
+  const ebit = a.ttm('EBIT'), rev = foreign ? null : a.ttm('TotalRevenue');
   const nd = netDebt(a);
   const [, , , g5, coc] = sector.ref;
 
@@ -315,7 +442,7 @@ function valuation(c: Ctx): Block {
     if (sector.financial) {
       if (eps && eps > 0) fv.push(ref[0] * eps);
     } else if (ebit != null && ebit > 0) {
-      if (ref[1]) fv.push((ref[1] * ebit - nd) / shares);
+      if (ref[1] && !foreign) fv.push((ref[1] * ebit - nd) / shares);
       if (eps && eps > 0) fv.push(ref[0] * eps);
     } else if (rev && ref[2]) fv.push((ref[2] * rev - nd) / shares);
     const ok = fv.filter((x) => x > 0);
@@ -332,6 +459,7 @@ function valuation(c: Ctx): Block {
 
   const fv = fairValue(sector.ref);
   if (fv == null) return { ...block, note: 'Pas de bénéfice ni de chiffre d’affaires exploitable.' };
+  if (foreign) block.note = `Comptes en ${a.currency}, cotation en ${c.d.currency} : jugé sur le P/E seul.`;
   let ratio = price / fv;
   const mcap = price * shares;
   if (mcap > 500e9) { // méga-cap : son secteur, c'est en partie elle-même (calibrage : 500 G)
@@ -344,7 +472,7 @@ function valuation(c: Ctx): Block {
 
   let v2 = 0;
   const fcf = fcfOf(a);
-  const g = fcf != null && coc && !sector.financial ? impliedGrowth(fcf, mcap + nd, coc) : null;
+  const g = fcf != null && coc && !sector.financial && !foreign ? impliedGrowth(fcf, mcap + nd, coc) : null;
   if (g != null && g5 != null) {
     const ref = g5 / 2;
     v2 = g <= ref - 0.05 ? 1 : g >= ref + 0.05 ? -1 : 0;
@@ -364,7 +492,7 @@ function valuation(c: Ctx): Block {
 function quality(c: Ctx): Block {
   const { a, sector } = c;
   const block: Block = { key: 'Q', label: 'Qualité', points: null, min: -3, max: 3, signals: [] };
-  if (sector.financial) return { ...block, note: 'Banque ou assureur : ratios industriels non pertinents.' };
+  if (sector.financial) return { ...block, na: true, note: 'Banque ou assureur : ratios industriels non pertinents.' };
   if (a.years < 2) return { ...block, note: 'Moins de deux exercices disponibles.' };
   let q = 0;
   const gp = a.y('GrossProfit', 0), ta = a.y('TotalAssets', 0), sga = a.y('SellingGeneralAndAdministration', 0);
@@ -403,25 +531,22 @@ function quality(c: Ctx): Block {
 }
 
 type Momentum = { block: Block; pth: number | null; mad: number | null };
-function momentum(d: AnalysisData): Momentum {
+function momentum({ c, s, b }: Cut, bench: string): Momentum {
   const block: Block = { key: 'M', label: 'Momentum', points: null, min: -3, max: 3, signals: [] };
-  const c = d.prices.c;
   if (c.length < 253) return { block: { ...block, note: 'Moins d’un an de cours.' }, pth: null, mad: null };
-  const [s, b] = align(d.prices, d.bench.prices);
   let m = 0;
   if (s.length >= 757) {
-    const rs = logRets(s), rb = logRets(b), n = rs.length;
-    const be = beta(rs.slice(-756), rb.slice(-756));
+    const rs = logRets(s.slice(-757)), rb = logRets(b.slice(-757)), n = rs.length;
+    const be = beta(rs, rb);
     const e = rs.slice(n - 252, n - 21).map((r, i) => r - be * rb[n - 252 + i]);
     const res = sum(e) / (std(e) * Math.sqrt(231));
     const p = res >= 1 ? 2 : res >= 0.3 ? 1 : res > -0.3 ? 0 : res > -1 ? -1 : -2;
-    block.signals.push({ label: `Momentum 12-1 mois hors effet marché (vs ${d.bench.symbol})`, value: fmtNum(res, 2), points: p });
+    block.signals.push({ label: `Momentum 12-1 mois hors effet marché (vs ${bench})`, value: fmtNum(res, 2), points: p });
     m += p;
   } else if (s.length >= 253) {
-    const mom = (x: number[]) => x[x.length - 22] / x[x.length - 253] - 1;
-    const r = (1 + mom(s)) / (1 + mom(b)) - 1;
+    const r = relMomentum(s, b);
     const p = r >= 0.2 ? 2 : r >= 0.05 ? 1 : r > -0.05 ? 0 : r > -0.2 ? -1 : -2;
-    block.signals.push({ label: `Performance 12-1 mois vs ${d.bench.symbol}`, value: fmtPct(r), points: p });
+    block.signals.push({ label: `Performance 12-1 mois vs ${bench}`, value: fmtPct(r), points: p });
     m += p;
   }
   const pth = c[c.length - 1] / Math.max(...c.slice(-252));
@@ -435,30 +560,48 @@ function momentum(d: AnalysisData): Momentum {
   return { block: { ...block, points: clamp(m, -3, 3) }, pth, mad };
 }
 
+/** Performance sur 12 mois hors dernier mois, relative à l'indice (253 séances communes au moins). */
+function relMomentum(s: number[], b: number[]) {
+  const mom = (x: number[]) => x[x.length - 22] / x[x.length - 253] - 1;
+  return (1 + mom(s)) / (1 + mom(b)) - 1;
+}
+
+/** Volatilité annuelle glissante sur `n` séances, une valeur par séance de fin (sommes cumulées : recalculée à chaque relevé). */
+function rollingVol(c: number[], n: number): number[] {
+  const out: number[] = [];
+  let s1 = 0, s2 = 0;
+  const r = logRets(c);
+  r.forEach((x, i) => {
+    s1 += x; s2 += x * x;
+    if (i >= n) { s1 -= r[i - n]; s2 -= r[i - n] ** 2; }
+    if (i >= n - 1) out.push(Math.sqrt(Math.max(0, (s2 - s1 * s1 / n) / (n - 1)) * 252));
+  });
+  return out;
+}
+
 /** État de krach de l'indice (Daniel & Moskowitz) : baisse sur 24 mois et volatilité élevée. */
 export function crashState(bench: number[]) {
   if (bench.length < 505) return false;
-  const down = bench[bench.length - 1] / bench[bench.length - 505] - 1 < 0;
-  const vol = annVol(bench, 63)!;
-  const hist: number[] = [];
-  for (let end = bench.length - 504; end <= bench.length; end += 5) hist.push(annVol(bench.slice(0, end), 63)!);
-  hist.sort((x, y) => x - y);
-  return down && (vol > 0.25 || vol > hist[Math.floor(hist.length / 2)]);
+  if (bench[bench.length - 1] >= bench[bench.length - 505]) return false;
+  const vols = rollingVol(bench.slice(-568), 63), vol = vols[vols.length - 1]; // 505 fins de fenêtre de 63 séances
+  const median = [...vols].sort((x, y) => x - y)[Math.floor(vols.length / 2)];
+  return vol > 0.25 || vol > median;
 }
 
-function risk(d: AnalysisData): Block {
+/** Bêta rétréci vers 1 (Frazzini & Pedersen) : corrélation des rendements à 3 jours × rapport des volatilités sur un an. */
+const ret3 = (x: number[]) => x.slice(3).map((v, i) => Math.log(v / x[i]));
+
+function risk({ c, s, b }: Cut, bench: string): Block {
   const block: Block = { key: 'RK', label: 'Risque', points: null, min: -2, max: 0, signals: [] };
-  const vol = annVol(d.prices.c, 252);
+  const vol = annVol(c, 252);
   if (vol == null) return { ...block, note: 'Moins d’un an de cours.' };
   const pv = vol > 0.65 ? -2 : vol > 0.45 ? -1 : 0;
   block.signals.push({ label: 'Volatilité sur un an', value: `${fmtNum(vol * 100, 0)} %`, points: pv });
   let pb = 0;
-  const [s, b] = align(d.prices, d.bench.prices);
   if (s.length >= 504) {
-    const r3 = (x: number[]) => x.slice(3).map((v, i) => Math.log(v / x[i]));
-    const be = 0.6 * corr(r3(s), r3(b)) * (annVol(s, 252)! / annVol(b, 252)!) + 0.4;
+    const be = 0.6 * corr(ret3(s), ret3(b)) * (annVol(s, 252)! / annVol(b, 252)!) + 0.4;
     pb = be > 1.5 ? -1 : 0;
-    block.signals.push({ label: `Bêta vs ${d.bench.symbol}`, value: fmtNum(be, 2), points: pb });
+    block.signals.push({ label: `Bêta vs ${bench}`, value: fmtNum(be, 2), points: pb });
   }
   return { ...block, points: Math.min(pv, pb) };
 }
@@ -541,46 +684,52 @@ function expectations(d: AnalysisData, price: number, notes: string[]): Block {
 }
 
 // ---------- Assemblage ----------
-const MATRIX: Record<Verdict, [Action, Action, Action, Action]> = {
-  2: ['Acheter', 'Renforcer', 'Garder', 'Alléger'],
-  1: ['À surveiller', 'Renforcer', 'Garder', 'Alléger'],
-  0: ['Aucune action', 'Garder', 'Garder', 'Alléger'],
-  [-1]: ['Éviter', 'Alléger', 'Alléger', 'Alléger'],
-  [-2]: ['Éviter', 'Vendre', 'Vendre', 'Vendre'],
-};
-/** Action selon la détention et le poids de la ligne (5 % et 10 % de la poche actions : réglages, pas des constantes prouvées). */
-export function actionFor(v: Verdict, h: Holding): Action {
-  const col = !h.held ? 0 : h.weight == null || h.weight < 0.05 ? 1 : h.weight < 0.1 ? 2 : 3;
-  return MATRIX[v][col];
-}
-
 export function verdictOf(score: number): Verdict {
   return score >= 6 ? 2 : score >= 3 ? 1 : score >= -2 ? 0 : score >= -5 ? -1 : -2;
 }
 
-function analyseStock(d: AnalysisData, h: Holding): Analysis {
-  const notes: string[] = [], caps: string[] = [];
-  const price = d.prices.c[d.prices.c.length - 1];
-  const sector = sectorOf(d.symbol, d.currency, d.summary?.assetProfile);
-  const a = accounts(d.ts);
-  const flags = !sector.financial && !sector.reit && a.years >= 2 ? redFlags(a) : [];
-  const ctx: Ctx = { d, a, price, sector, flags, notes };
+const list = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} et ${a[a.length - 1]}` : a[0] ?? '');
+// Ce que dit chaque pilier, en positif et en négatif : [net, léger].
+const WORDS: Record<BlockKey, { up: [string, string]; down: [string, string] }> = {
+  V: { up: ['bon marché', 'plutôt bon marché'], down: ['cher', 'plutôt cher'] },
+  Q: { up: ['solide', 'plutôt solide'], down: ['fragile', 'plutôt fragile'] },
+  M: { up: ['cours en hausse', 'cours plutôt en hausse'], down: ['cours en baisse', 'cours plutôt en baisse'] },
+  T: { up: ['cours en hausse', 'cours plutôt en hausse'], down: ['cours en baisse', 'cours plutôt en baisse'] },
+  A: { up: ['attentes en hausse', 'attentes en légère hausse'], down: ['attentes en baisse', 'attentes en légère baisse'] },
+  RK: { up: ['', ''], down: ['très volatil', 'volatil'] },
+};
 
-  const V = valuation(ctx), Q = quality(ctx), mo = momentum(d), M = mo.block, RK = risk(d), A = expectations(d, price, notes);
+/** La note en une phrase, qui montre le désaccord entre piliers au lieu de le noyer dans une moyenne. */
+export function headline(blocks: Block[]): string {
+  const say = (dir: 1 | -1) => blocks.filter((b) => (b.points ?? 0) * dir > 0)
+    .map((b) => WORDS[b.key][dir > 0 ? 'up' : 'down'][Math.abs(b.points!) >= 2 ? 0 : 1]);
+  const good = list(say(1)), bad = list(say(-1));
+  const text = good && bad ? `${good}, mais ${bad}` : good || bad || 'rien ne ressort, ni en bien ni en mal';
+  return `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
+type Rated = Mark & { blocks: Block[]; caps: string[]; notes: string[] };
+/** Note chaque relevé, stabilise le verdict et prévient quand il retient encore celui d'avant. */
+function settled({ cuts, open }: ReturnType<typeof weeklyCuts>, rate: (k: Cut) => Rated): { now: Rated; verdict: Verdict; notes: string[] } {
+  const marks = cuts.map(rate), now = marks[marks.length - 1], verdict = settle(marks, open);
+  const notes = verdict === now.v ? [] : [`Aujourd’hui la note donnerait « ${VERDICT_LABEL[now.v]} » : on attend que ça tienne avant de changer d’avis.`];
+  return { now, verdict, notes };
+}
+
+/** Note d'une action à une séance donnée. Comptes et analystes sont ceux d'aujourd'hui : seuls les cours sont rejoués. */
+function rateStock({ d, a, sector, flags }: Ctx, k: Cut, Q: Block, A: Block): Rated {
+  const notes: string[] = [], caps: string[] = [], index = d.bench.symbol;
+  const V = valuation({ d, a, sector, flags }, k.c[k.c.length - 1]), mo = momentum(k, index), M = mo.block, RK = risk(k, index);
   if (flags.length && V.points != null && V.points > 0) { V.points = 0; V.note = 'Ramenée à 0 : drapeau rouge (incertitude extrême).'; }
-  if (M.points != null && crashState(d.bench.prices.c)) {
+  if (M.points != null && crashState(k.bench)) {
     M.points = M.points < 0 ? Math.max(M.points, -1) : Math.floor(M.points / 2);
-    notes.push(`Marché en état de krach (${d.bench.symbol}) : momentum adouci.`);
+    notes.push(`Marché en état de krach (${index}) : momentum adouci.`);
   }
-  const known = [V.points, Q.points, M.points].filter((x): x is number => x != null);
   const blocks = [V, Q, M, A, RK];
-  if (!d.summary && d.summaryError) notes.push('Données analystes indisponibles (Yahoo) : attentes à 0.');
-  if (known.length < 2) {
-    return { grid: 'stock', score: null, verdict: 0, action: actionFor(0, h), blocks, flags, caps,
-      notes: [...notes, 'Données insuffisantes : neutre par défaut.'], sector: sector.name };
-  }
+  const known = [V.points, Q.points, M.points].filter((x): x is number => x != null);
+  if (known.length < 2) return { v: 0, s: null, blocks, caps, notes: [...notes, 'Données insuffisantes : neutre par défaut.'] };
   const core = known.length === 3 ? sum(known) : Math.trunc(sum(known) * 1.5);
-  if (known.length === 2) notes.push('2/3 piliers évalués : verdicts extrêmes exclus.');
+  if (known.length === 2) notes.push('2 piliers sur 3 évalués : verdicts extrêmes exclus.');
   const score = core + (A.points ?? 0) + (RK.points ?? 0);
 
   let v = verdictOf(score);
@@ -593,61 +742,142 @@ function analyseStock(d: AnalysisData, h: Holding): Analysis {
   if ((M.points ?? 0) <= -2 || (A.points ?? 0) <= -2 || (mo.pth != null && mo.mad != null && mo.pth < 0.7 && mo.mad < 1)) {
     capTo(0, 'Tendance ou attentes dégradées : pas d’achat d’un titre en chute.');
   }
-  if (V.points === -3 || Q.points === -3) capTo(0, 'Un pilier fondamental au plus bas.');
-  if (flags.length === 1) capTo(0, 'Un drapeau rouge.');
-  if (flags.length >= 2) capTo(-1, 'Plusieurs drapeaux rouges.');
-  v = Math.min(v, cap) as Verdict;
-  return { grid: 'stock', score, verdict: v, action: actionFor(v, h), blocks, flags, caps, notes, sector: sector.name };
+  if (V.points === -3 || Q.points === -3) capTo(0, 'Valorisation ou qualité au plus bas : pas d’achat.');
+  if (flags.length === 1) capTo(0, 'Un drapeau rouge : pas d’achat.');
+  if (flags.length >= 2) capTo(-1, 'Plusieurs drapeaux rouges : défavorable au mieux.');
+  return { v: Math.min(v, cap) as Verdict, s: score, capped: v > cap, blocks, caps, notes };
+}
+
+function analyseStock(d: AnalysisData): Analysis {
+  const asides: string[] = [];
+  const sector = sectorOf(d.symbol, d.currency, d.summary?.assetProfile);
+  const a = accounts(d.ts);
+  const ctx: Ctx = { d, a, sector, flags: !sector.financial && !sector.reit && a.years >= 2 ? redFlags(a) : [] };
+  const Q = quality(ctx), A = expectations(d, d.prices.c[d.prices.c.length - 1], asides);
+  if (!d.summary && d.summaryError) asides.push('Données analystes indisponibles (Yahoo) : attentes à 0.');
+  const { now, verdict, notes } = settled(weeklyCuts(d.prices, d.bench.prices), (k) => rateStock(ctx, k, Q, A));
+  return {
+    grid: 'stock', score: now.s, verdict, headline: headline(now.blocks), vol: annVol(d.prices.c, 252), core: false,
+    blocks: now.blocks, flags: ctx.flags, caps: now.caps,
+    missing: now.blocks.slice(0, 3).filter((b) => b.points == null && !b.na).map((b) => b.label),
+    notes: [...(d.warnings ?? []), ...notes, ...asides, ...now.notes], sector: sector.name,
+  };
 }
 
 // shortcut: taux court fixe par devise (fin 2026), à mettre à jour si les taux bougent beaucoup.
 const SHORT_RATE: Record<string, number> = { EUR: 0.02, USD: 0.039 };
 
-function analyseEtf(d: AnalysisData, h: Holding): Analysis {
-  const c = d.prices.c;
+/**
+ * Indice suivi par un ETF, d'après son nom : deux ETF sur le même indice sont une seule exposition (voir plan.ts).
+ * `broad` : indice mondial ou d'un grand marché, sans thème ni secteur.
+ */
+const THEMES = new RegExp([
+  'sector|tech|semiconductor|health|energy|\\boil\\b|\\bgas\\b|resource|material|chemical|industrial|construction|\\bauto|utilit',
+  'financ|bank|insurance|real estate|consumer|\\bfood\\b|retail|travel|\\bmedia\\b|communication|telecom', // secteurs
+  'small ?cap|momentum|value|growth|quality|dividend|volatil', // styles
+  '\\bex[- ]|inverse|\\bshort\\b|\\bbear\\b|leverag|levier|\\b2x\\b|\\bx2\\b', // l'indice amputé, à l'envers ou multiplié
+].join('|'), 'i');
+const INDICES: [RegExp, string, boolean][] = [
+  [/acwi|all[- ]?country|all[- ]?world/i, 'Monde entier', true],
+  [/msci world/i, 'MSCI World', true],
+  [/s&p ?500/i, 'S&P 500', true],
+  [/stoxx (europe )?600|msci europe/i, 'Europe', true],
+  [/msci usa/i, 'MSCI USA', true],
+  [/nasdaq[- ]?100/i, 'Nasdaq-100', false],
+  [/emerging|[ée]mergent/i, 'Pays émergents', false],
+  [/cac ?40/i, 'CAC 40', false],
+  [/euro stoxx 50/i, 'Euro Stoxx 50', false],
+];
+export function trackedIndex(name: string): { index: string; broad: boolean } | null {
+  if (THEMES.test(name)) return null;
+  const hit = INDICES.find(([re]) => re.test(name));
+  return hit ? { index: hit[1], broad: hit[2] } : null;
+}
+
+/**
+ * Fonds diversifié : il suit un grand indice, ou bouge comme l'indice mondial (corrélation et volatilité sur 3 ans),
+ * ou nettement moins que lui (fonds prudent). Les autres (pays, secteur, thème) gardent un plafond de concentration.
+ */
+function isCore(d: AnalysisData): boolean {
+  if (trackedIndex(d.name)?.broad) return true;
+  const [s, b] = align(d.prices, d.bench.prices).map((x) => x.slice(-757));
+  if (s.length < 253) return false;
+  const ratio = annVol(s, s.length - 1)! / annVol(b, b.length - 1)!;
+  return ratio <= 0.7 || (ratio <= 1.15 && corr(ret3(s), ret3(b)) ** 2 >= 0.85);
+}
+
+function rateEtf(d: AnalysisData, k: Cut, core: boolean): Rated {
+  const { c, s, b } = k;
   const block: Block = { key: 'T', label: 'Tendance', points: null, min: -2, max: 2, signals: [] };
-  const RK = risk(d);
-  if (c.length < 253) {
-    return { grid: 'etf', score: null, verdict: 0, action: h.held ? 'Garder' : 'Aucune action',
-      blocks: [{ ...block, note: 'Moins d’un an de cours.' }, RK], flags: [], caps: [], notes: [], sector: null };
-  }
+  const RK = risk(k, d.bench.symbol);
+  if (c.length < 253) return { v: 0, s: null, blocks: [{ ...block, note: 'Moins d’un an de cours.' }, RK], caps: [], notes: [] };
   const tr = c[c.length - 1] / sma(c, 200)! - 1;
   const p1 = tr > 0.02 ? 1 : tr < -0.02 ? -1 : 0;
   block.signals.push({ label: 'Cours / moyenne 200 jours', value: fmtPct(tr, 1), points: p1 });
   const r12 = c[c.length - 1] / c[c.length - 253] - 1 - (SHORT_RATE[d.currency] ?? 0.03);
   const p2 = r12 > 0 ? 1 : -1;
   block.signals.push({ label: 'Performance 12 mois au-delà du taux court', value: fmtPct(r12), points: p2 });
-  block.points = p1 + p2;
+  let m = p1 + p2;
+  // Un ETF sectoriel ou pays en retard sur le monde est pénalisé ; un fonds diversifié n'a pas à battre le monde.
+  if (!core && s.length >= 274) {
+    const rr = relMomentum(s, b);
+    const p3 = rr >= 0.05 ? 1 : rr <= -0.05 ? -1 : 0;
+    block.signals.push({ label: `Momentum 12-1 mois vs ${d.bench.symbol}`, value: fmtPct(rr), points: p3 });
+    m += p3;
+  }
+  block.points = clamp(m, -2, 2);
   const score = block.points + (RK.points ?? 0);
-  const v: Verdict = score >= 2 ? 1 : score <= -2 ? -1 : 0;
-  const action: Action = v === 1 ? (h.held ? 'Renforcer' : 'Acheter') : v === -1 ? (h.held ? 'Alléger' : 'Éviter') : h.held ? 'Garder' : 'Aucune action';
-  return { grid: 'etf', score, verdict: v, action, blocks: [block, RK], flags: [], caps: [],
-    notes: ['ETF ou fonds : noté sur la tendance et le risque seulement, jamais « Vendre » automatique.'], sector: null };
+  return { v: score >= 2 ? 1 : score <= -2 ? -1 : 0, s: null, blocks: [block, RK], caps: [], notes: [] };
+}
+
+function analyseEtf(d: AnalysisData): Analysis {
+  const core = isCore(d);
+  const { now, verdict, notes } = settled(weeklyCuts(d.prices, d.bench.prices), (k) => rateEtf(d, k, core));
+  const T = now.blocks[0], RK = now.blocks[1];
+  return {
+    grid: 'etf', score: T.points == null ? null : T.points + (RK.points ?? 0), verdict, headline: headline(now.blocks),
+    vol: annVol(d.prices.c, 252), core, blocks: now.blocks, flags: [], caps: [], missing: T.points == null ? [T.label] : [],
+    notes: [...(d.warnings ?? []), ...notes,
+      core ? 'Fonds diversifié : noté sur la tendance et le risque, sans plafond de concentration.'
+        : 'ETF sectoriel, pays ou thématique : noté sur la tendance et le risque seulement.'], sector: null,
+  };
 }
 
 /** ETF à levier quotidien : noté sur son indice (sa propre moyenne mobile intègre déjà l'érosion). */
-function analyseLeveraged(d: AnalysisData, h: Holding): Analysis {
+function analyseLeveraged(d: AnalysisData): Analysis {
   const u = d.underlying;
   if (!u || u.prices.c.length < 253) {
-    const etf = analyseEtf(d, h);
-    return { ...etf, notes: [...etf.notes, 'Indice sous-jacent inconnu : noté comme un ETF ordinaire.'] };
+    const etf = analyseEtf(d);
+    return { ...etf, grid: 'leveraged', core: false, notes: [...(d.warnings ?? []), 'Indice sous-jacent inconnu : noté sur sa propre tendance.'] };
   }
-  const block: Block = { key: 'T', label: `Indice sous-jacent (${u.symbol})`, points: null, min: -2, max: 2, signals: [] };
-  const c = u.prices.c;
-  const tr = c[c.length - 1] / sma(c, 200)! - 1, sig = annVol(c, 63)!, sig1y = annVol(c, 252)!;
-  block.signals.push({ label: 'Indice / moyenne 200 jours', value: fmtPct(tr, 1), points: null });
-  block.signals.push({ label: 'Volatilité de l’indice sur 3 mois', value: `${fmtNum(sig * 100, 0)} %`, points: null });
-  block.signals.push({ label: 'Érosion du levier ×2 estimée (σ² sur un an, hors frais)', value: `${fmtPct(-(sig1y ** 2), 1)}/an`, points: null });
-  const v: Verdict = tr < -0.02 && sig > 0.35 ? -2 : tr < -0.02 || sig > 0.3 ? -1 : tr > 0.02 && sig < 0.25 ? 1 : 0;
-  const action: Action = !h.held ? 'Aucune action' : v === -2 ? 'Vendre' : v === -1 ? 'Alléger' : 'Garder';
-  return { grid: 'leveraged', score: null, verdict: v, action, blocks: [block], flags: [], caps: [],
-    notes: ['Levier quotidien : perd environ σ² par an en marché heurté. L’app ne propose jamais d’ouvrir une position à levier.'],
-    sector: null };
+  const rate = ({ c }: Cut): Rated => {
+    const block: Block = { key: 'T', label: `Indice sous-jacent (${u.symbol})`, points: null, min: -2, max: 2, signals: [] };
+    const tr = c[c.length - 1] / sma(c, 200)! - 1, sig = annVol(c, 63)!, sig1y = annVol(c, Math.min(252, c.length - 1))!;
+    block.signals.push({ label: 'Indice / moyenne 200 jours', value: fmtPct(tr, 1), points: null });
+    block.signals.push({ label: 'Volatilité de l’indice sur 3 mois', value: `${fmtNum(sig * 100, 0)} %`, points: null });
+    block.signals.push({ label: 'Érosion du levier ×2 estimée (σ² sur un an, hors frais)', value: `${fmtPct(-(sig1y ** 2), 1)}/an`, points: null });
+    const v: Verdict = tr < -0.02 && sig > 0.35 ? -2 : tr < -0.02 || sig > 0.3 ? -1 : tr > 0.02 && sig < 0.25 ? 1 : 0;
+    return { v, s: null, blocks: [block], caps: [], notes: [] };
+  };
+  const { cuts, open } = weeklyCuts(u.prices, u.prices);
+  const { now, verdict, notes } = settled({ cuts: cuts.filter((k) => k.c.length >= 200), open }, rate);
+  const say: Record<Verdict, string> = {
+    2: '', 1: 'Indice en hausse et calme : le levier travaille.', 0: 'Indice hésitant : le levier n’apporte rien de net.',
+    [-1]: 'Indice sous sa moyenne ou trop agité : le levier s’érode.', [-2]: 'Indice en baisse et très agité : le pire cas pour un levier.',
+  };
+  return {
+    grid: 'leveraged', score: null, verdict, headline: say[verdict], vol: annVol(d.prices.c, 252), core: false,
+    blocks: now.blocks, flags: [], caps: [], missing: [],
+    notes: [...(d.warnings ?? []), ...notes, 'Levier quotidien : perd environ σ² par an en marché heurté. L’app ne propose jamais d’ouvrir une position à levier.'],
+    sector: null,
+  };
 }
 
-export function analyse(d: AnalysisData, h: Holding): Analysis {
-  if (h.leveraged) return analyseLeveraged(d, h);
-  return d.type === 'EQUITY' ? analyseStock(d, h) : analyseEtf(d, h);
+/** Note d'un titre. Elle ne dépend pas de ce qu'on détient. */
+export function analyse(d: AnalysisData, leveraged = false): Analysis {
+  if (!d.prices.c.length) throw new Error('Aucun cours exploitable chez Yahoo pour ce titre.');
+  if (leveraged) return analyseLeveraged(d);
+  return d.type === 'EQUITY' ? analyseStock(d) : analyseEtf(d);
 }
 
 export type PerfRow = { label: string; mine: number; index: number };

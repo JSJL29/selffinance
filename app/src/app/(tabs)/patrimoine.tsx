@@ -104,9 +104,9 @@ export default function Patrimoine() {
 
         <Reveal delay={150} style={{ marginTop: 14, paddingHorizontal: 20 }}>
           <Card>
-            <ToolRow icon="receipt-outline" label={`Bilan fiscal ${new Date().getFullYear()}`} sub="Plus-values, dividendes, impôt estimé" onPress={() => router.push('/patrimoine/tax')} />
+            <ToolRow icon="receipt-outline" label={`Bilan fiscal ${new Date().getFullYear()}`} sub="L’impôt et comment l’équilibrer" onPress={() => router.push('/patrimoine/tax')} />
             <Divider inset={62} />
-            <ToolRow icon="analytics-outline" label="Analyse des titres" sub="Quoi renforcer, alléger ou vendre" onPress={() => router.push('/patrimoine/analyses')} />
+            <ToolRow icon="analytics-outline" label="Analyse des titres" sub="Conseils : renforcer, alléger, vendre" onPress={() => router.push('/patrimoine/analyses')} />
           </Card>
         </Reveal>
 

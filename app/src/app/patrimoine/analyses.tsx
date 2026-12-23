@@ -59,12 +59,26 @@ export default function Analyses() {
   const ready = done === pocket.lines.length;
   const byKey = new Map(pocket.lines.map((l) => [l.key, l]));
   const ordered = [...plan.orders].map(([key, order]) => ({ line: byKey.get(key)!, order }));
-  const sections: [string, Line[]][] = ready ? [
-    ['À faire', ordered.filter((x) => x.order.amount > 0).map((x) => x.line)],
+  // Un ordre qui touche au moins un CTO compte pour l'impôt ; les autres (PEA) jamais : deux listes séparées.
+  const cto = new Set(pocket.accounts.filter((a) => a.envelope === 'cto').map((a) => a.id));
+  const todo = ordered.filter((x) => x.order.amount > 0);
+  const taxed = (o: Order) => o.parts.some((p) => cto.has(p.account));
+  const now: [string, Line[]][] = ready ? [
+    ['À faire · comptes-titres', todo.filter((x) => taxed(x.order)).map((x) => x.line)],
+    ['À faire · PEA', todo.filter((x) => !taxed(x.order)).map((x) => x.line)],
+  ] : [];
+  const later: [string, Line[]][] = ready ? [
     ['Quand tu auras des liquidités', ordered.filter((x) => x.order.amount === 0).map((x) => x.line)],
     ['À garder', pocket.lines.filter((l) => decisions.has(l.key) && !plan.orders.has(l.key))],
     ['Sans note', pocket.lines.filter((l) => !decisions.has(l.key))],
   ] : [['Tes lignes', pocket.lines]];
+
+  const section = ([label, lines]: [string, Line[]]) => lines.length > 0 && (
+    <View key={label}>
+      <Section label={label} />
+      <LineCard lines={lines} pocket={pocket} rows={rows} decisions={decisions} plan={ready ? plan : null} />
+    </View>
+  );
 
   return (
     <SafeAreaView edges={['top']} style={[s.flex, { backgroundColor: t.bg }]}>
@@ -82,12 +96,9 @@ export default function Analyses() {
             <Reveal delay={60}>
               {ready ? <PlanHero plan={plan} rated={decisions.size} failed={pocket.lines.length - decisions.size} /> : <Progress done={done} total={pocket.lines.length} />}
             </Reveal>
-            {sections.map(([label, lines]) => lines.length > 0 && (
-              <View key={label}>
-                <Section label={label} />
-                <LineCard lines={lines} pocket={pocket} rows={rows} decisions={decisions} plan={ready ? plan : null} />
-              </View>
-            ))}
+            {now.map(section)}
+            {ready && decisions.size > 0 && cto.size > 0 && <TaxCard realized={pocket.realized} plan={plan} />}
+            {later.map(section)}
             <Text style={[TEXT.micro, { color: t.faint, paddingHorizontal: 24, marginTop: 18, lineHeight: 16 }]}>
               Les pourcentages sont la part de chaque ligne dans le total de cette liste, liquidités des comptes comprises. Aide à la
               décision, pas un conseil financier : touche un titre pour voir d’où vient la note.
@@ -103,7 +114,7 @@ function Progress({ done, total }: { done: number; total: number }) {
   const t = useTheme();
   return (
     <HeroCard style={s.hero} padding={22}>
-      <Text style={[TEXT.label, { color: t.heroMuted }]}>Ton plan</Text>
+      <Text style={[TEXT.label, { color: t.heroMuted }]}>Tes conseils</Text>
       <Text style={[TEXT.displaySmall, { color: t.heroText, marginTop: 6 }]}>Analyse en cours…</Text>
       <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 4, marginBottom: 14 }]}>{done} titre{done > 1 ? 's' : ''} sur {total}</Text>
       <View style={[s.track, { backgroundColor: withAlpha(t.heroText, 0.14) }]}>
@@ -124,7 +135,7 @@ function PlanHero({ plan, rated, failed }: { plan: Plan; rated: number; failed: 
           : 'Chaque ligne est à sa taille. Reviens voir dans une semaine.';
   return (
     <HeroCard style={s.hero} padding={22}>
-      <Text style={[TEXT.label, { color: t.heroMuted }]}>Ton plan</Text>
+      <Text style={[TEXT.label, { color: t.heroMuted }]}>Tes conseils</Text>
       <Text style={[TEXT.displaySmall, { color: t.heroText, marginTop: 6 }]}>
         {rated === 0 ? 'Pas de note' : n > 0 ? `${n} ordre${n > 1 ? 's' : ''} à passer` : 'Rien à faire'}
       </Text>
@@ -136,17 +147,44 @@ function PlanHero({ plan, rated, failed }: { plan: Plan; rated: number; failed: 
           <Stat label="Liquidités après" value={euros(plan.cashAfter)} />
         </View>
       )}
-      {plan.yearGain != null && (
-        <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 14 }]}>
-          {plan.tax >= 5
-            ? `Sur ces liquidités, garde environ ${euros(plan.tax)} pour l’impôt : tes plus-values de l’année sur CTO atteindraient ${euros(plan.yearGain)}.`
-            : `Ces ventes n’ajoutent ${plan.tax > 0 ? 'presque ' : ''}pas d’impôt : ton résultat de l’année sur CTO serait d’environ ${euros(plan.yearGain, { sign: true })}.`}
-        </Text>
-      )}
       {rated > 0 && failed > 0 && (
         <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 6 }]}>{failed} titre{failed > 1 ? 's' : ''} sans note, laissé{failed > 1 ? 's' : ''} de côté.</Text>
       )}
     </HeroCard>
+  );
+}
+
+/** L'effet du plan sur l'impôt, à part des conseils : il les accompagne, il ne les choisit pas. */
+function TaxCard({ realized, plan }: { realized: number; plan: Plan }) {
+  const t = useTheme();
+  const after = plan.yearGain ?? realized;
+  const row = (label: string, value: number) => (
+    <View style={s.taxRow}>
+      <Text style={[TEXT.small, s.grow, { color: t.muted }]}>{label}</Text>
+      <Text style={[TEXT.amountSmall, { color: amountColor(t, value) }]}>{euros(value, { sign: true })}</Text>
+    </View>
+  );
+  return (
+    <View>
+      <Section label="Et l’impôt ?" />
+      <View style={{ paddingHorizontal: 20 }}>
+        <Card padded>
+          <Text style={[TEXT.title, { color: t.text }]}>
+            {after < 5 ? 'Rien à vendre en plus pour l’impôt' : plan.tax >= 5 ? `Garde environ ${euros(plan.tax)} pour l’impôt` : 'Ces ordres n’ajoutent presque pas d’impôt'}
+          </Text>
+          <View style={{ marginTop: 10, gap: 6 }}>
+            {row('Gains et pertes déjà réalisés', realized)}
+            {plan.yearGain != null && row('Après les ventes conseillées', plan.yearGain)}
+          </View>
+          <Text style={[TEXT.small, { color: t.muted, marginTop: 10 }]}>
+            Comptes-titres seulement, le PEA ne compte pas. L’impôt ne change jamais les conseils.
+          </Text>
+          <Press onPress={() => router.push('/patrimoine/tax')} style={{ marginTop: 10 }}>
+            <Text style={[TEXT.smallMedium, { color: t.accent }]}>Ouvrir le bilan fiscal</Text>
+          </Press>
+        </Card>
+      </View>
+    </View>
   );
 }
 
@@ -236,6 +274,7 @@ const s = StyleSheet.create({
   hero: { marginHorizontal: 20 },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },
   stats: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 10, marginTop: 16 },
+  taxRow: { flexDirection: 'row', alignItems: 'baseline', gap: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingHorizontal: 14, paddingVertical: 12 },
   pill: { borderRadius: RADIUS.pill, paddingHorizontal: 9, paddingVertical: 3 },
 });

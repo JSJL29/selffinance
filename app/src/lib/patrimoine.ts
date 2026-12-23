@@ -320,7 +320,7 @@ export function fetchRated(line: Quoted): Promise<Rated> {
   const result = (async () => {
     const { data: raw, error } = await supabase.functions.invoke(path, { method: 'GET' });
     if (error) throw new Error(await functionError(error));
-    const data = repair(raw as AnalysisData);
+    const data = repair(raw as AnalysisData, line.leveraged);
     return { data, rating: analyse(data, line.leveraged), perf: data.sp500 ? perfVsIndex(data.prices, data.sp500.prices) : [] };
   })();
   const entry: { at: number; result: Promise<Rated>; value?: Rated } = { at: Date.now(), result };

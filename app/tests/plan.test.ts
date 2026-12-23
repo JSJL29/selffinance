@@ -54,6 +54,17 @@ test('les ventes d’un compte paient ses achats, impôt mis de côté', () => {
   assert.deepEqual([...p.orders.keys()], ['A', 'B']); // la vente d'abord
 });
 
+test('l’impôt se garde sur le CTO seul, et sur la plus-value nette de toutes les ventes', () => {
+  const sold = line('A', { account: 'pea', value: 1000, pnl: 500 }, { account: 'cto', value: 1000, pnl: 400 });
+  const lost = line('B', { account: 'cto', value: 1000, pnl: -100 });
+  const p = plan([item(sold, -2000, -2), item(lost, -1000, -2), item(line('C', { account: 'pea' }), 9000, 2), item(line('D', { account: 'cto' }), 9000, 1)],
+    [{ ...PEA, cash: 0 }, { ...CTO, cash: 0 }]);
+  assert.equal(p.tax, 0.3 * (400 - 100));
+  assert.equal(p.orders.get('C')!.amount, 1000); // tout le produit du PEA est disponible
+  assert.equal(p.orders.get('D')!.amount, 2000 - 90);
+  assert.equal(p.cashAfter, 90); // il reste de quoi payer l'impôt, pas plus
+});
+
 test('l’argent d’un PEA ne paie pas un achat sur un CTO', () => {
   const p = plan([item(line('B', { account: 'cto' }), 1000, 2)], [{ ...PEA, cash: 5000 }, { ...CTO, cash: 50 }]);
   assert.equal(p.buy, 0);

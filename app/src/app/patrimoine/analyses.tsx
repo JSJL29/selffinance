@@ -136,7 +136,7 @@ function PlanHero({ plan, rated, failed }: { plan: Plan; rated: number; failed: 
           <Stat label="Liquidités après" value={euros(plan.cashAfter)} />
         </View>
       )}
-      {plan.tax >= 5 && <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 14 }]}>Garde environ {euros(plan.tax)} pour l’impôt sur ces ventes.</Text>}
+      {plan.tax >= 5 && <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 14 }]}>Sur ces liquidités, garde environ {euros(plan.tax)} pour l’impôt sur les ventes.</Text>}
       {rated > 0 && failed > 0 && (
         <Text style={[TEXT.small, { color: t.heroMuted, marginTop: 6 }]}>{failed} titre{failed > 1 ? 's' : ''} sans note, laissé{failed > 1 ? 's' : ''} de côté.</Text>
       )}

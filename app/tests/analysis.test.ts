@@ -147,16 +147,37 @@ test('repair : un changement d’échelle est corrigé, une vraie chute est gard
   const etf = repair(data({ type: 'ETF', prices: jump(700, 1 / 79) }));
   assert.ok(Math.abs(etf.prices.c[0] / etf.prices.c[799] - 1) < 0.03, 'le passé est ramené à l’échelle du présent');
   assert.match(etf.warnings![0], /Cours corrigé/);
-  // Action : −50 % est possible (résultats), ÷10 ne s'explique que par une division non ajustée.
-  const crash = repair(data({ prices: jump(700, 0.5) }));
-  assert.ok(Math.abs(crash.prices.c[0] / crash.prices.c[799] - 2) < 0.05);
-  assert.match(crash.warnings![0], /en une séance/);
-  assert.ok(Math.abs(repair(data({ prices: jump(700, 0.1) })).prices.c[0] - 10) < 0.2);
+  // Action : −50 % ou −90 % en une séance peut être un vrai krach (essai clinique raté, fraude).
+  for (const k of [0.5, 0.1]) {
+    const crash = repair(data({ prices: jump(700, k) }));
+    assert.ok(Math.abs((crash.prices.c[0] / crash.prices.c[799]) * k - 1) < 0.03, `×${k} est gardé`);
+    assert.match(crash.warnings![0], /en une séance/);
+  }
+  // … sauf si Yahoo déclare ce jour-là une division dans ce rapport.
+  const prices = jump(700, 0.1);
+  const split = (lastSplitFactor: string, at: number) =>
+    repair(data({ prices, summary: { defaultKeyStatistics: { lastSplitFactor, lastSplitDate: { raw: prices.t[at] } } } }));
+  assert.ok(Math.abs(split('10:1', 700).prices.c[0] - 10) < 0.2);
+  assert.match(split('10:1', 700).warnings![0], /Cours corrigé/);
+  assert.equal(split('2:1', 700).prices.c[0], prices.c[0]); // pas le bon rapport
+  assert.equal(split('10:1', 400).prices.c[0], prices.c[0]); // pas la bonne date
+  // Un levier ×2 peut perdre 45 % en une séance, pas 90 %.
+  assert.deepEqual(repair(data({ type: 'ETF', prices: jump(700, 0.55) }), true).warnings, []);
+  assert.match(repair(data({ type: 'ETF', prices: jump(700, 0.1) }), true).warnings![0], /Cours corrigé/);
   // Un cours à zéro est un trou, pas un krach.
   const hole = series(800, (i) => (i === 500 ? 0 : 100 * wiggle(i)));
   assert.equal(repair(data({ prices: hole })).prices.c.length, 799);
   assert.deepEqual(repair(data({ prices: hole })).warnings, []);
   assert.throws(() => analyse(repair(data({ prices: series(3, () => 0) }))), /Aucun cours/);
+});
+
+test('une action qui s’effondre en une séance n’est pas à renforcer, même bon marché', () => {
+  // Les comptes datent d'avant le krach : au nouveau cours, le P/E paraît donné.
+  const prices = series(800, (i) => 100 * 1.001 ** i * wiggle(i) * (i < 797 ? 1 : 0.15));
+  const a = analyse(repair(data({ ...cheap, prices })));
+  assert.equal(a.blocks.find((b) => b.key === 'V')!.points, 3);
+  assert.ok(a.verdict <= 0);
+  assert.match(a.caps.join(), /titre en chute/);
 });
 
 test('settle : le verdict ne bouge que si l’écart est net ou s’il tient deux semaines', () => {

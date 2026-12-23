@@ -199,20 +199,28 @@ export function align(a: Prices, b: Prices): [number[], number[]] {
   return [x, y];
 }
 
-// Variation en une séance au-delà de laquelle on ne croit plus au cours. Un fonds diversifié ne perd pas 40 % en un jour ;
-// une action, si (résultats, essai clinique) : on ne la corrige qu'au-delà de ×4, que seule une division non ajustée explique.
-const JUMP_FUND = 0.6, JUMP_STOCK = 0.25;
+// Variation en une séance au-delà de laquelle on ne croit plus au cours. Un fonds ne perd pas 40 % en un jour ; un levier, si.
+const JUMP = 0.6, JUMP_LEVERAGED = 0.25;
 
 /** Séances où le cours change d'échelle : ratio sous `limit`, ou au-dessus de son inverse. */
 const jumps = (c: number[], limit: number) =>
   c.flatMap((v, i) => (i > 0 && (v / c[i - 1] < limit || v / c[i - 1] > 1 / limit) ? [i] : []));
 
+/** Yahoo déclare-t-il, à cette date, une division du titre dans ce rapport ? « 10:1 » : cours divisé par 10. */
+function declaredSplit(d: AnalysisData, t: number, ratio: number): boolean {
+  const ks = d.summary?.defaultKeyStatistics;
+  const [n, m] = String(ks?.lastSplitFactor ?? '').split(':').map(Number);
+  const rest = (ratio * n) / m; // ce que la division n'explique pas : la vraie variation du jour
+  return Math.abs(t - (ks?.lastSplitDate?.raw ?? 0)) < 7 * 86400 && rest > 0.7 && rest < 1.4;
+}
+
 /**
  * Remet les séries d'aplomb avant de les noter ou de les tracer. Yahoo laisse parfois passer un changement d'échelle
- * (un ETF divisé par 79 du jour au lendemain, en octobre 2026) : le passé est ramené à l'échelle du présent. Une forte
- * variation plausible pour une action est gardée, mais signalée.
+ * (un ETF divisé par 79 du jour au lendemain, en octobre 2026) : le passé est ramené à l'échelle du présent.
+ * Une action, elle, peut perdre 85 % en une séance (fraude, essai clinique raté) : sans division déclarée, la chute est
+ * gardée et signalée, pour que la note en tienne compte.
  */
-export function repair(d: AnalysisData): AnalysisData {
+export function repair(d: AnalysisData, leveraged = false): AnalysisData {
   const warnings: string[] = [];
   const day = (t: number) => new Date(t * 1000).toISOString().slice(0, 10).split('-').reverse().join('/');
   const fix = (p: Prices, limit: number): Prices => {
@@ -220,22 +228,20 @@ export function repair(d: AnalysisData): AnalysisData {
     const t = ok.map((i) => p.t[i]), c = ok.map((i) => p.c[i]);
     for (const i of jumps(c, limit)) {
       const k = c[i] / c[i - 1];
+      if (p === d.prices && d.type === 'EQUITY' && !declaredSplit(d, t[i], k)) {
+        if (i >= c.length - 252) warnings.push(`${fmtPct(k - 1)} en une séance le ${day(t[i])} : si le titre a été divisé ce jour-là, la note est faussée.`);
+        continue;
+      }
       for (let j = 0; j < i; j++) c[j] *= k;
       if (p === d.prices) warnings.push(`Cours corrigé : changement d’échelle le ${day(t[i])} chez Yahoo.`);
     }
     return { t, c };
   };
-  const stock = d.type === 'EQUITY';
-  const prices = fix(d.prices, stock ? JUMP_STOCK : JUMP_FUND);
-  if (stock) {
-    const from = Math.max(0, prices.c.length - 253);
-    for (const i of jumps(prices.c.slice(from), JUMP_FUND)) {
-      const j = from + i;
-      warnings.push(`${fmtPct(prices.c[j] / prices.c[j - 1] - 1)} en une séance le ${day(prices.t[j])} : si le titre a été divisé ce jour-là, la note est faussée.`);
-    }
-  }
-  const index = <T extends { prices: Prices }>(x: T): T => ({ ...x, prices: fix(x.prices, JUMP_FUND) });
-  return { ...d, prices, bench: index(d.bench), sp500: d.sp500 && index(d.sp500), underlying: d.underlying && index(d.underlying), warnings };
+  const index = <T extends { prices: Prices }>(x: T): T => ({ ...x, prices: fix(x.prices, JUMP) });
+  return {
+    ...d, prices: fix(d.prices, leveraged ? JUMP_LEVERAGED : JUMP), bench: index(d.bench), sp500: d.sp500 && index(d.sp500),
+    underlying: d.underlying && index(d.underlying), warnings,
+  };
 }
 
 /** Ce qu'on savait à une séance : cours du titre `c`, titre et indice aux mêmes séances `s` et `b`, indice seul `bench`. */

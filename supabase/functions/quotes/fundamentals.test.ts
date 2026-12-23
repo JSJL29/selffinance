@@ -32,6 +32,14 @@ test('fillGaps ne remplace jamais une série donnée par Yahoo', () => {
   assert.equal(ts.annualDilutedEPS[0].v, 1.9);
 });
 
+test('fillGaps : une société déficitaire a un BPA négatif, et pas de BPA avant le premier nombre d’actions connu', () => {
+  const ts = fillGaps({
+    annualOrdinarySharesNumber: [at('2025-12-31', 10)],
+    annualDilutedNIAvailtoComStockholders: [at('2024-12-31', 30), at('2025-12-31', -20)],
+  });
+  assert.deepEqual(ts.annualDilutedEPS, [at('2025-12-31', -2)]);
+});
+
 test('fillGaps : EBITDA = EBIT + amortissements aux dates communes, à défaut de l’EBITDA normalisé', () => {
   const ts = fillGaps({
     annualEBIT: [at('2024-12-31', 20), at('2025-12-31', 25)], annualReconciledDepreciation: [at('2025-12-31', 5)],

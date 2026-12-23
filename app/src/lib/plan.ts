@@ -30,8 +30,8 @@ export function groupLines(positions: Holdable[]): Line[] {
   }).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
 }
 
-/** Part d'un ordre à passer dans un compte. `quantity` : nombre de titres correspondant, au cours actuel. */
-export type Part = { account: string; name: string; amount: number; quantity: number };
+/** Part d'un ordre à passer dans un compte. `quantity` : nombre de titres correspondant, au cours actuel ; `gain` : voir Order. */
+export type Part = { account: string; name: string; amount: number; quantity: number; gain: number };
 export type Order = {
   kind: 'buy' | 'sell';
   /** Montant réalisable, en €. */
@@ -43,8 +43,8 @@ export type Order = {
   missing: number;
 };
 
-const part = (l: Lot, amount: number): Part =>
-  ({ account: l.account, name: l.name, amount, quantity: l.value ? (amount / l.value) * l.quantity : 0 });
+const part = (l: Lot, amount: number, gain = 0): Part =>
+  ({ account: l.account, name: l.name, amount, quantity: l.value ? (amount / l.value) * l.quantity : 0, gain });
 
 /** Vente répartie entre les comptes : d'abord là où elle coûte le moins d'impôt (moins-values, puis PEA, puis plus-values). */
 export function sellOrder(line: Line, amount: number, accounts: Account[]): Order {
@@ -54,7 +54,7 @@ export function sellOrder(line: Line, amount: number, accounts: Account[]): Orde
   for (const l of line.lots.filter((x) => (x.value ?? 0) > 0).sort((a, b) => rate(a) - rate(b))) {
     const take = Math.min(amount - order.amount, l.value!);
     if (take <= 0.005) break;
-    order.parts.push(part(l, take));
+    order.parts.push(part(l, take, take * rate(l)));
     order.amount += take;
     order.gain += take * rate(l);
   }
@@ -86,28 +86,33 @@ export type PlanItem = { line: Line; decision: Decision; verdict: number; vol: n
 export type Plan = {
   orders: Map<string, Order>;
   sell: number; buy: number; missing: number;
-  /** Impôt estimé sur les plus-values nettes des ventes proposées (CTO), en €. */
+  /** Impôt estimé sur la plus-value nette des ventes proposées (CTO), en €. */
   tax: number;
+  /** Liquidités de tous les comptes, avant et après les ordres. L'impôt à garder est encore dans `cashAfter`. */
   cashBefore: number; cashAfter: number;
 };
 
 /**
- * Les ventes d'abord : leur produit, impôt mis de côté, s'ajoute aux liquidités du compte. Puis les achats, du mieux noté
- * au moins bien noté et, à note égale, du moins volatil au plus volatil, tant qu'il reste de l'argent.
+ * Les ventes d'abord : leur produit s'ajoute aux liquidités du compte. L'impôt porte sur la plus-value nette de toutes les
+ * ventes ; chaque CTO en garde sa part, au prorata de ses gains. Puis les achats, du mieux noté au moins bien noté et, à
+ * note égale, du moins volatil au plus volatil, tant qu'il reste de l'argent.
  */
 export function planOrders(items: PlanItem[], accounts: Account[], opts: { taxRate: number; minOrder: number }): Plan {
   const cash = new Map(accounts.map((a) => [a.id, a.cash]));
   const cashBefore = accounts.reduce((s, a) => s + a.cash, 0);
   const orders = new Map<string, Order>();
-  let sell = 0, buy = 0, missing = 0, gain = 0;
-  for (const { line, decision } of items) {
-    if (!(decision.delta < 0)) continue;
+  let sell = 0, buy = 0, missing = 0;
+  for (const { line, decision } of items.filter((x) => x.decision.delta < 0)) {
     const o = sellOrder(line, -decision.delta, accounts);
-    const tax = Math.max(0, o.gain) * opts.taxRate;
-    for (const p of o.parts) cash.set(p.account, (cash.get(p.account) ?? 0) + p.amount * (1 - (o.amount ? tax / o.amount : 0)));
     orders.set(line.key, o);
     sell += o.amount;
-    gain += o.gain;
+  }
+  const sold = [...orders.values()].flatMap((o) => o.parts);
+  const gains = sold.reduce((s, p) => s + Math.max(0, p.gain), 0), net = sold.reduce((s, p) => s + p.gain, 0);
+  const tax = Math.max(0, net) * opts.taxRate;
+  for (const p of sold) {
+    const kept = gains > 0 ? (tax * Math.max(0, p.gain)) / gains : 0;
+    cash.set(p.account, (cash.get(p.account) ?? 0) + p.amount - kept);
   }
   const buys = items.filter((x) => x.decision.delta > 0).sort((a, b) => b.verdict - a.verdict || (a.vol ?? 9) - (b.vol ?? 9));
   for (const { line, decision } of buys) {
@@ -116,5 +121,5 @@ export function planOrders(items: PlanItem[], accounts: Account[], opts: { taxRa
     buy += o.amount;
     missing += o.missing;
   }
-  return { orders, sell, buy, missing, tax: Math.max(0, gain) * opts.taxRate, cashBefore, cashAfter: cashBefore + sell - buy };
+  return { orders, sell, buy, missing, tax, cashBefore, cashAfter: cashBefore + sell - buy };
 }
